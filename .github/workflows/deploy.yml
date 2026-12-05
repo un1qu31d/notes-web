@@ -17,7 +17,7 @@ env:
   # Override with a repository variable (Settings > Secrets and variables > Actions > Variables).
   NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL || 'http://notes.ch1l4v3r7.com' }}
   APP_DIR: /var/www/notes/web
-  APP_PORT: 3001
+  TARGET: ${{ secrets.DROPLET_USER }}@${{ secrets.DROPLET_HOST }}
 
 jobs:
   deploy:
@@ -35,65 +35,33 @@ jobs:
       - run: npm ci
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # No lint step yet: `npm run lint` fails on two shadcn-generated files (carousel.tsx, use-mobile.ts).
-      # `next build` still type-checks. Add `- run: npm run lint` here once those pass.
+      - run: npm run lint
       - run: npm run build
 
       # next.config.ts has output: "standalone": .next/standalone holds server.js and the node_modules it needs.
-      # Static files are not copied into it by Next, so add them.
+      # Next doesn't copy the static files into it, so add them, and the PM2 config.
       - name: Assemble the standalone app
         run: |
           cp -r public .next/standalone/public
-          mkdir -p .next/standalone/.next
           cp -r .next/static .next/standalone/.next/static
+          cp ecosystem.config.cjs .next/standalone/
 
+      # DROPLET_KNOWN_HOSTS pins the droplet's host key: `ssh-keyscan -H <droplet IP>`, run once from your machine.
       - name: Set up SSH
         env:
-          DROPLET_HOST: ${{ secrets.DROPLET_HOST }}
-          DROPLET_USER: ${{ secrets.DROPLET_USER }}
-          DROPLET_SSH_KEY: ${{ secrets.DROPLET_SSH_KEY }}
+          SSH_KEY: ${{ secrets.DROPLET_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DROPLET_KNOWN_HOSTS }}
         run: |
-          for name in DROPLET_HOST DROPLET_USER DROPLET_SSH_KEY; do
-            if [ -z "${!name}" ]; then
-              echo "::error::Repository secret $name is missing or empty (Settings > Secrets and variables > Actions)."
-              exit 1
-            fi
-          done
-          mkdir -p ~/.ssh
-          printf '%s\n' "$DROPLET_SSH_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          for attempt in 1 2 3; do
-            ssh-keyscan -T 10 -H "$DROPLET_HOST" >> ~/.ssh/known_hosts 2>/dev/null && [ -s ~/.ssh/known_hosts ] && exit 0
-            sleep 5
-          done
-          echo "::error::Could not reach SSH on the droplet: check DROPLET_HOST and that port 22 is open."
-          exit 1
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
 
       # Upload the built app; a server-side .env, if you add one, is left in place.
       - name: Upload build
-        env:
-          TARGET: ${{ secrets.DROPLET_USER }}@${{ secrets.DROPLET_HOST }}
         run: |
           ssh "$TARGET" "mkdir -p $APP_DIR"
           rsync -az --delete --exclude .env .next/standalone/ "$TARGET:$APP_DIR/"
 
       # The server only restarts: no install, no build.
       - name: Restart
-        env:
-          TARGET: ${{ secrets.DROPLET_USER }}@${{ secrets.DROPLET_HOST }}
-        run: |
-          ssh "$TARGET" APP_DIR="$APP_DIR" APP_PORT="$APP_PORT" bash -s <<'EOF'
-            set -e
-            # A non-interactive SSH shell skips ~/.bashrc, so load nvm (if Node was installed with it) by hand.
-            export NVM_DIR="$HOME/.nvm"
-            if [ -s "$NVM_DIR/nvm.sh" ]; then . "$NVM_DIR/nvm.sh"; fi
-            for tool in node pm2; do
-              command -v "$tool" >/dev/null || { echo "::error::$tool not found on the server for $(whoami)"; exit 1; }
-            done
-
-            cd "$APP_DIR"
-            # Next's server reads PORT and HOSTNAME; listen on localhost only, nginx is the way in.
-            export PORT="$APP_PORT" HOSTNAME=127.0.0.1
-            pm2 reload notes-web --update-env || pm2 start server.js --name notes-web
-            pm2 save
-          EOF
+        run: ssh "$TARGET" "cd $APP_DIR && pm2 startOrReload ecosystem.config.cjs --update-env && pm2 save"
