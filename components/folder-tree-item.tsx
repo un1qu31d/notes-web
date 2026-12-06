@@ -12,19 +12,25 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 import { FolderActions } from "@/components/folder-actions"
+import { useSaveBeforeNavigate } from "@/components/editor/leave-guard"
 import type { FolderNode } from "@/lib/folder-tree"
 
 // The ⋯ button takes the badge's place on hover/focus; on phones (no hover) both show side by side.
 const BADGE =
   "transition-opacity group-hover/row:opacity-0 group-focus-within/row:opacity-0 group-has-data-popup-open/row:opacity-0 max-md:end-7 max-md:opacity-100"
 
-/** A link to the folder's notes; highlighted while that folder is open. Closes the menu on phones. */
+/**
+ * A link to the folder's notes; highlighted while that folder is open. Closes the menu on phones.
+ * Saves the open note's pending edit first, like the other in-app links.
+ */
 function FolderLink({ id, title, children }: { id: number; title: string; children: React.ReactNode }) {
   const params = useParams<{ id?: string }>()
   const { setOpenMobile } = useSidebar()
+  const saveFirst = useSaveBeforeNavigate()
+  const href = `/folders/${id}`
   return (
     <SidebarMenuButton
-      render={<Link href={`/folders/${id}`} onClick={() => setOpenMobile(false)} />}
+      render={<Link href={href} onNavigate={saveFirst(href)} onClick={() => setOpenMobile(false)} />}
       isActive={params.id === String(id)}
       title={title}
       className="ps-8"
