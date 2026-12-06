@@ -1,24 +1,19 @@
-import { cacheTag } from "next/cache"
+import { cache } from "react"
 import { foldersList, type Folder } from "@un1qu31d/notes-sdk"
 import "@/lib/notes-client"
 
-/** Cache tag for the folder list: Server Actions that change folders call updateTag(FOLDERS_TAG). */
-export const FOLDERS_TAG = "folders"
-
 export type FolderNode = Folder & { children: FolderNode[] }
 
-/** Every folder in the vault. Cached until a Server Action updates FOLDERS_TAG; throws if the API fails. */
-export async function getFolders(): Promise<Folder[]> {
-  "use cache"
-  cacheTag(FOLDERS_TAG)
-
+/**
+ * Every folder in the vault, fresh from the API on each request (React's cache() only shares one
+ * fetch between the side menu and the page within a request). Not "use cache": folders also change
+ * outside this site, and a cached list showed stale folders for 15+ minutes. Throws if the API fails.
+ */
+export const getFolders = cache(async (): Promise<Folder[]> => {
   const { data, error } = await foldersList()
-  if (error !== undefined || !Array.isArray(data?.items)) {
-    // Throwing keeps the failure out of the cache, so the next request tries again.
-    throw new Error("Couldn't load folders")
-  }
+  if (error !== undefined || !Array.isArray(data?.items)) throw new Error("Couldn't load folders")
   return data.items
-}
+})
 
 /**
  * Nests folders by `parent`, sorted by name. The vault root (`parent === null`) is left out:

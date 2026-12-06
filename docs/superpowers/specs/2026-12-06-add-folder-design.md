@@ -38,3 +38,8 @@
 - **Edit** opens `/folders/[id]/edit`: the same Parent folder + Name form, prefilled; the parent list leaves out the folder and everything inside it. Calls `foldersUpdate({ name, parent })`.
 - **Delete** opens a confirm dialog. Empty folder → plain delete. Folder with contents → names the counts (subfolders, notes incl. nested) and sends `recursive=true`. `recursive` is fixed when the dialog renders, so anything added after the page loaded makes the API refuse (409) rather than deleting unseen contents. 404 counts as already deleted.
 - Every change calls `updateTag("folders")` and returns home with a notice (`?created=` / `?updated=` / `?deleted=`).
+
+## Change: production fixes (2026-12-06)
+
+- Behind nginx, Next saw its internal host, not `notes.ch1l4v3r7.com`, so every Server Action failed the CSRF origin check. `serverActions.allowedOrigins` now lists the public host.
+- The folder list is no longer `'use cache'`: the default profile served it stale for 15+ minutes, and folders change outside this site too. It's fetched per request (React `cache()` dedupes within one), and actions call `refresh()` so the side menu re-renders after a change.

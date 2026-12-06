@@ -1,9 +1,8 @@
 "use server"
 
-import { updateTag } from "next/cache"
+import { refresh } from "next/cache"
 import { redirect } from "next/navigation"
 import { foldersCreate, foldersRemove, foldersUpdate, type ErrorResponse } from "@un1qu31d/notes-sdk"
-import { FOLDERS_TAG } from "@/lib/folders"
 
 /** What the user chose and typed, so the form keeps it after an error. */
 export type FolderFormState = {
@@ -51,9 +50,12 @@ function readFolderForm(formData: FormData): FolderFormState {
   return { parent, name }
 }
 
-/** Refreshes the side menu and goes home with a notice. redirect() throws, so call it outside try/catch. */
+/**
+ * Goes home with a notice. refresh() makes the client re-render the layout too, so the side menu
+ * re-fetches folders; a redirect alone only re-renders the page. redirect() throws: call outside try/catch.
+ */
 function done(notice: "created" | "updated" | "deleted", path: string): never {
-  updateTag(FOLDERS_TAG)
+  refresh()
   redirect(`/?${notice}=${encodeURIComponent(path)}`)
 }
 
