@@ -127,7 +127,7 @@ export async function restoreNote(
   folder: string,
   title: string,
   content: string,
-): Promise<{ ok: true; href: string } | { ok: false; message: string }> {
+): Promise<{ ok: true; href: string; id: number; updatedAt: string } | { ok: false; message: string }> {
   const MAX = 1024
   if (
     typeof folder !== "string" ||
@@ -150,7 +150,7 @@ export async function restoreNote(
     const { data, error, response } = result
     if (!response) return { ok: false, message: UNREACHABLE }
     if (error === undefined && response.ok) {
-      if (typeof data?.id !== "number") return { ok: false, message: UNEXPECTED }
+      if (typeof data?.id !== "number" || typeof data.updatedAt !== "string") return { ok: false, message: UNEXPECTED }
       created = data
       break
     }
@@ -160,9 +160,10 @@ export async function restoreNote(
   if (!created) return { ok: false, message: TAKEN }
 
   refresh() // the side menu lists the note again
+  const { id, updatedAt } = created
   try {
-    return { ok: true, href: noteHref(await getFolders(), created) }
+    return { ok: true, href: noteHref(await getFolders(), created), id, updatedAt }
   } catch {
-    return { ok: true, href: "/" } // created, but its folder can't be found to link to
+    return { ok: true, href: "/", id, updatedAt } // created, but its folder can't be found to link to
   }
 }

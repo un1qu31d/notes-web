@@ -107,24 +107,66 @@ describe("keepMine", () => {
 })
 
 describe("restoreHere", () => {
-  it("restores the editor's text, forgets the deleted note's unsaved text, then navigates", async () => {
+  const created = { ok: true as const, href: "/folders/1/notes/9", id: 9, updatedAt: "T1" }
+  function restoreDeps(over: Partial<Parameters<typeof restoreHere>[0]> = {}) {
     const log: string[] = []
-    const r = await restoreHere({
-      text: () => "mine",
-      restore: async (c) => (log.push(`restore:${c}`), { ok: true, href: "/folders/1/notes/9" }),
-      forget: (c) => void log.push(`forget:${c}`),
-      navigate: (h) => void log.push(`go:${h}`),
-    })
-    expect(r).toEqual({ ok: true })
+    let text = "mine"
+    const deps = {
+      text: () => text,
+      restore: vi.fn(async (c: string) => (log.push(`restore:${c}`), created)),
+      save: vi.fn(async (id: number, c: string, u: string) => (log.push(`save:${id}:${c}:${u}`), { ok: true as const, updatedAt: "T2" })),
+      forget: vi.fn((c: string) => void log.push(`forget:${c}`)),
+      navigate: vi.fn((h: string) => void log.push(`go:${h}`)),
+      ...over,
+    }
+    return { deps, log, type: (t: string) => (text = t) }
+  }
+
+  it("restores the editor's text, forgets the deleted note's unsaved text, then navigates", async () => {
+    const { deps, log } = restoreDeps()
+    expect(await restoreHere(deps)).toEqual({ ok: true })
     expect(log).toEqual(["restore:mine", "forget:mine", "go:/folders/1/notes/9"])
   })
 
+  it("saves text typed while restoring to the new note, and only then forgets it and navigates", async () => {
+    const h = restoreDeps()
+    h.deps.restore = vi.fn(async (c: string) => {
+      h.log.push(`restore:${c}`)
+      h.type("mine, more")
+      return created
+    })
+    expect(await restoreHere(h.deps)).toEqual({ ok: true })
+    expect(h.log).toEqual(["restore:mine", "save:9:mine, more:T1", "forget:mine, more", "go:/folders/1/notes/9"])
+    expect(h.deps.forget).not.toHaveBeenCalledWith("mine") // the stale text is never recorded as saved
+  })
+
+  it("keeps saving while the user keeps typing, against each save's updatedAt", async () => {
+    const h = restoreDeps()
+    h.deps.restore = vi.fn(async () => (h.type("m2"), created))
+    let n = 0
+    h.deps.save = vi.fn(async (id: number, c: string, u: string) => {
+      h.log.push(`save:${c}:${u}`)
+      if (n++ === 0) h.type("m3")
+      return { ok: true as const, updatedAt: `S${n}` }
+    })
+    await restoreHere(h.deps)
+    expect(h.log).toEqual(["save:m2:T1", "save:m3:S1", "forget:m3", "go:/folders/1/notes/9"])
+  })
+
+  it("if saving the newer text fails: no navigation, the error, and the old note stays unsaved", async () => {
+    const h = restoreDeps()
+    h.deps.restore = vi.fn(async () => (h.type("mine, more"), created))
+    h.deps.save = vi.fn(async () => ({ ok: false as const, message: "Couldn't reach the server" }))
+    const r = await restoreHere(h.deps)
+    expect(r).toEqual({ ok: false, message: expect.stringContaining("Couldn't reach the server") })
+    expect(h.deps.forget).not.toHaveBeenCalled()
+    expect(h.deps.navigate).not.toHaveBeenCalled()
+  })
+
   it("stays put with the error if restoring fails", async () => {
-    const forget = vi.fn()
-    const navigate = vi.fn()
-    const r = await restoreHere({ text: () => "mine", restore: async () => ({ ok: false, message: "Taken" }), forget, navigate })
-    expect(r).toEqual({ ok: false, message: "Taken" })
-    expect(forget).not.toHaveBeenCalled()
-    expect(navigate).not.toHaveBeenCalled()
+    const { deps } = restoreDeps({ restore: vi.fn(async () => ({ ok: false as const, message: "Taken" })) })
+    expect(await restoreHere(deps)).toEqual({ ok: false, message: "Taken" })
+    expect(deps.forget).not.toHaveBeenCalled()
+    expect(deps.navigate).not.toHaveBeenCalled()
   })
 })

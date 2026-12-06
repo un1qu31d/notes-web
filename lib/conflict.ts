@@ -70,18 +70,33 @@ export async function keepMine(deps: {
   return { ok: true }
 }
 
-/** "Restore here": create the note again with the user's text, then open it. */
+/**
+ * "Restore here": create the note again with the user's text, then open it. Text typed while that
+ * request was out is saved to the new note first, so what `forget` records is always the editor's
+ * latest text, never an older capture. If that save fails, stay here with the old note still unsaved.
+ */
 export async function restoreHere(deps: {
   text(): string
-  restore(content: string): Promise<{ ok: true; href: string } | { ok: false; message: string }>
+  restore(
+    content: string,
+  ): Promise<{ ok: true; href: string; id: number; updatedAt: string } | { ok: false; message: string }>
+  /** Save `content` to the restored note (autosave's `saveNote`). */
+  save(id: number, content: string, expectedUpdatedAt: string): Promise<{ ok: true; updatedAt: string } | { ok: false; message: string }>
   /** The text is safe in the new note: stop treating it as unsaved in the deleted one. */
   forget(content: string): void
   navigate(href: string): void
 }): Promise<{ ok: true } | { ok: false; message: string }> {
-  const text = deps.text()
-  const r = await deps.restore(text)
+  let saved = deps.text()
+  const r = await deps.restore(saved)
   if (!r.ok) return r
-  deps.forget(text)
+  let updatedAt = r.updatedAt
+  for (let now = deps.text(); now !== saved; now = deps.text()) {
+    const s = await deps.save(r.id, now, updatedAt)
+    if (!s.ok) return { ok: false, message: `Restored, but your latest changes weren't saved to it: ${s.message}` }
+    saved = now
+    updatedAt = s.updatedAt
+  }
+  deps.forget(saved)
   deps.navigate(r.href)
   return { ok: true }
 }

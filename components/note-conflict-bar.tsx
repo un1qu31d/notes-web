@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
-import { loadNote, restoreNote } from "@/app/notes/actions"
+import { loadNote, restoreNote, saveNote } from "@/app/notes/actions"
 import type { AutosaveStatus } from "@/lib/autosave"
 import { conflictKind, keepMine, loadLatest, restoreHere } from "@/lib/conflict"
 
@@ -91,6 +91,7 @@ export function NoteConflictBar({ status, note, editor, autosave }: Props) {
       restoreHere({
         text,
         restore: (content) => restoreNote(note.folder, note.title, content),
+        save: (id, content, expected) => saveNote(id, { content }, expected),
         // The deleted note's session would otherwise keep warning about unsaved text.
         forget: (content) => autosave.resume(new Date(0).toISOString(), content),
         navigate: (href) => router.replace(href),

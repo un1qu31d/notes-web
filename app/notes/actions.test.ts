@@ -190,14 +190,14 @@ describe("restoreNote", () => {
 
   it("creates the note in its folder with the user's text and returns its href", async () => {
     vi.mocked(notesCreate).mockResolvedValue(created("Plan") as never)
-    expect(await restoreNote("f", "Plan", "mine")).toEqual({ ok: true, href: "/folders/9/notes/12" })
+    expect(await restoreNote("f", "Plan", "mine")).toEqual({ ok: true, href: "/folders/9/notes/12", id: 12, updatedAt: "T1" })
     expect(notesCreate).toHaveBeenCalledWith({ body: { folder: "f", title: "Plan", content: "mine" } })
     expect(refresh).toHaveBeenCalled()
   })
 
   it("retries once as '{title} (restored)' when the title is taken", async () => {
     vi.mocked(notesCreate).mockResolvedValueOnce(exists as never).mockResolvedValueOnce(created("Plan (restored)") as never)
-    expect(await restoreNote("f", "Plan", "mine")).toEqual({ ok: true, href: "/folders/9/notes/12" })
+    expect(await restoreNote("f", "Plan", "mine")).toEqual({ ok: true, href: "/folders/9/notes/12", id: 12, updatedAt: "T1" })
     expect(vi.mocked(notesCreate).mock.calls[1][0]).toEqual({ body: { folder: "f", title: "Plan (restored)", content: "mine" } })
   })
 
@@ -213,6 +213,11 @@ describe("restoreNote", () => {
     expect(notesCreate).toHaveBeenCalledTimes(1)
   })
 
+  it("rejects a created note without an updatedAt", async () => {
+    vi.mocked(notesCreate).mockResolvedValue({ data: { id: 12, title: "Plan" }, response: res(201) } as never)
+    expect(await restoreNote("f", "Plan", "mine")).toMatchObject({ ok: false })
+  })
+
   it("handles an unreachable API", async () => {
     vi.mocked(notesCreate).mockRejectedValue(new Error("boom"))
     expect(await restoreNote("f", "Plan", "mine")).toMatchObject({ ok: false, message: expect.stringContaining("Couldn't reach") })
@@ -221,7 +226,7 @@ describe("restoreNote", () => {
   it("still succeeds when the folder list can't be loaded (goes home)", async () => {
     vi.mocked(notesCreate).mockResolvedValue(created("Plan") as never)
     vi.mocked(getFolders).mockRejectedValue(new Error("Couldn't load folders"))
-    expect(await restoreNote("f", "Plan", "mine")).toEqual({ ok: true, href: "/" })
+    expect(await restoreNote("f", "Plan", "mine")).toEqual({ ok: true, href: "/", id: 12, updatedAt: "T1" })
   })
 
   it.each([
