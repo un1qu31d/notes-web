@@ -37,7 +37,12 @@ export async function createFolder(
   let created: string
   try {
     const { data, error, response } = await foldersCreate({ body: { path } })
-    if (error !== undefined || !data) return { path, error: messageFor(error, response) }
+    if (error !== undefined) return { path, error: messageFor(error, response) }
+    // A wrong URL can still answer 2xx (e.g. a redirect that turns the POST into a GET),
+    // so only a body that looks like a Folder counts as created.
+    if (typeof data?.path !== "string") {
+      return { path, error: "The notes API sent an unexpected response. Check NEXT_PUBLIC_API_URL." }
+    }
     created = data.path
   } catch {
     return { path, error: UNREACHABLE }
