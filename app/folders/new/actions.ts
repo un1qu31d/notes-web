@@ -10,7 +10,17 @@ export type CreateFolderState = {
   error?: string
 }
 
-function messageFor(error: ErrorResponse): string {
+const UNREACHABLE = "Couldn't reach the notes API. Try again."
+
+function isErrorResponse(error: unknown): error is ErrorResponse {
+  return typeof error === "object" && error !== null && "statusCode" in error && "message" in error
+}
+
+// The SDK doesn't throw: a network failure comes back as `error` with no `response`,
+// and a non-JSON error body (e.g. a proxy's 502 page) comes back as a string.
+function messageFor(error: unknown, response: Response | undefined): string {
+  if (!response) return UNREACHABLE
+  if (!isErrorResponse(error)) return `The notes API returned an error (${response.status}). Try again.`
   if (error.statusCode === 409) return "A folder already exists at that path"
   if (error.statusCode === 400 && error.issues?.length) {
     return error.issues.map((issue) => issue.message).join(". ")
@@ -26,13 +36,11 @@ export async function createFolder(
 
   let created: string
   try {
-    const { data, error } = await foldersCreate({ body: { path } })
-    if (error || !data) {
-      return { path, error: error ? messageFor(error) : "Something went wrong. Try again." }
-    }
+    const { data, error, response } = await foldersCreate({ body: { path } })
+    if (error !== undefined || !data) return { path, error: messageFor(error, response) }
     created = data.path
   } catch {
-    return { path, error: "Couldn't reach the notes API. Try again." }
+    return { path, error: UNREACHABLE }
   }
 
   // redirect() throws to navigate, so it stays outside the try/catch.
