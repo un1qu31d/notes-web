@@ -55,3 +55,8 @@ export function parentOptions(folders: Folder[], moving?: string): string[] {
     .map((f) => f.path)
     .sort((a, b) => a.localeCompare(b))
 }
+
+/** The vault root: the only folder whose `parent` is null. */
+export function rootFolder(folders: Folder[]): Folder | undefined {
+  return folders.find((f) => f.parent === null)
+}
