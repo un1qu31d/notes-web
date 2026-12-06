@@ -27,7 +27,8 @@ export type NoteEditorHandle = {
 }
 
 export type NoteEditorProps = {
-  initialContent: string
+  /** The text to start from, or a function giving it, read when the editor is created. */
+  initialContent: string | (() => string)
   /** The full text after each edit, exactly as typed. */
   onChange(content: string): void
   onBlur(): void
@@ -69,13 +70,14 @@ export function NoteEditor({ initialContent, onChange, onBlur, onWikilink, onTog
   }))
 
   useEffect(() => {
+    const initial = typeof initialContent === "function" ? initialContent() : initialContent
     const v = new EditorView({
       parent: host.current!,
       state: EditorState.create({
-        doc: initialContent,
+        doc: initial,
         extensions: [
           // Keep the note's own line breaks: by default CodeMirror would save "\r\n" back as "\n".
-          EditorState.lineSeparator.of(/\r\n/.test(initialContent) ? "\r\n" : "\n"),
+          EditorState.lineSeparator.of(/\r\n/.test(initial) ? "\r\n" : "\n"),
           history(),
           // Our Enter first: the Markdown/default ones renumber lists, trim spaces and edit other lines.
           keymap.of([
@@ -115,7 +117,7 @@ export function NoteEditor({ initialContent, onChange, onBlur, onWikilink, onTog
       <div ref={host} />
       {/* Until the editor mounts, hold roughly its space (unstyled Markdown would flash). */}
       <pre aria-hidden className="invisible font-[inherit] leading-[1.7] whitespace-pre-wrap group-has-[.cm-editor]/editor:hidden">
-        {initialContent}
+        {typeof initialContent === "function" ? initialContent() : initialContent}
       </pre>
     </div>
   )

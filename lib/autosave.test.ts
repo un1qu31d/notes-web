@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { SaveResult } from "@/app/notes/actions"
-import { createAutosave, type AutosaveStatus } from "@/lib/autosave"
+import { createAutosave, newerSnapshot, type AutosaveStatus } from "@/lib/autosave"
 
 type Call = { content: string; expected: string; resolve(r: SaveResult): void; reject(e: unknown): void }
 
 /** A controller whose saves stay pending until the test resolves them. */
-function setup(opts: { backoffMs?: number[] } = {}) {
+function setup(opts: { backoffMs?: number[]; onSaved?(content: string, updatedAt: string): void } = {}) {
   const calls: Call[] = []
   const statuses: AutosaveStatus[] = []
   const save = vi.fn(
@@ -306,6 +306,61 @@ describe("createAutosave", () => {
     expect(autosave.dirty).toBe(false)
   })
 
+  it("sends a fix typed while the rejected save was in flight", async () => {
+    const { autosave, save, calls, last } = setup()
+    autosave.edit("---\na: [\n---\n")
+    await vi.advanceTimersByTimeAsync(1000)
+    autosave.edit("---\na: [1]\n---\n") // typed while the broken text is saving
+    calls[0].resolve(fail("invalid", "Invalid frontmatter"))
+    await settle()
+    expect(last()).toEqual({ state: "pending" }) // not stuck showing the old error
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(calls[1]).toMatchObject({ content: "---\na: [1]\n---\n", expected: "t0" })
+    calls[1].resolve(ok("t1"))
+    await settle()
+    expect(last()).toEqual({ state: "saved" })
+    expect(autosave.dirty).toBe(false)
+  })
+
+  it("sends a fix at once when its debounce already ended during the rejected save", async () => {
+    const { autosave, calls } = setup()
+    autosave.edit("bad")
+    await vi.advanceTimersByTimeAsync(1000)
+    autosave.edit("good")
+    await vi.advanceTimersByTimeAsync(1000) // the fix's debounce ends while "bad" is in flight
+    calls[0].resolve(fail("invalid"))
+    await settle()
+    expect(calls[1]).toMatchObject({ content: "good" })
+  })
+
+  it("stays paused on conflict even if newer text was typed during the save", async () => {
+    const { autosave, save, calls, last } = setup()
+    autosave.edit("A")
+    await vi.advanceTimersByTimeAsync(1000)
+    autosave.edit("B")
+    calls[0].resolve(fail("conflict"))
+    await settle()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(last()).toMatchObject({ state: "paused", reason: "conflict" })
+  })
+
+  it("reports each successful save through onSaved", async () => {
+    const onSaved = vi.fn()
+    const { autosave, calls } = setup({ onSaved })
+    autosave.edit("a")
+    await vi.advanceTimersByTimeAsync(1000)
+    calls[0].resolve(ok("t1"))
+    await settle()
+    expect(onSaved).toHaveBeenCalledWith("a", "t1")
+    autosave.edit("ab")
+    await vi.advanceTimersByTimeAsync(1000)
+    calls[1].resolve(fail("server"))
+    await settle()
+    expect(onSaved).toHaveBeenCalledTimes(1)
+  })
+
   it("dispose() stops timers and further saves", async () => {
     const { autosave, save, calls } = setup()
     autosave.edit("a")
@@ -313,5 +368,29 @@ describe("createAutosave", () => {
     await vi.advanceTimersByTimeAsync(5000)
     expect(save).not.toHaveBeenCalled()
     expect(calls).toHaveLength(0)
+  })
+})
+
+describe("newerSnapshot", () => {
+  const prop = { updatedAt: "2026-12-06T10:00:00.000Z", content: "from page" }
+  it("keeps the page's note when nothing is remembered", () => expect(newerSnapshot(prop, undefined)).toBe(prop))
+  it("prefers a remembered save that's newer than the page's note", () => {
+    const mem = { updatedAt: "2026-12-06T10:00:05.000Z", content: "saved later" }
+    expect(newerSnapshot(prop, mem)).toBe(mem)
+  })
+  it("prefers the remembered text at the same updatedAt (it may hold unsaved edits)", () => {
+    const mem = { updatedAt: prop.updatedAt, content: "from page + typing" }
+    expect(newerSnapshot(prop, mem)).toBe(mem)
+  })
+  it("prefers the page's note when it's newer (changed elsewhere, then refreshed)", () => {
+    const mem = { updatedAt: "2026-12-06T09:59:00.000Z", content: "older" }
+    expect(newerSnapshot(prop, mem)).toBe(prop)
+  })
+  it("compares instants, not strings", () => {
+    const mem = { updatedAt: "2026-12-06T11:00:00.000+02:00", content: "older instant" } // 09:00Z
+    expect(newerSnapshot(prop, mem)).toBe(prop)
+  })
+  it("keeps the page's note if a time doesn't parse", () => {
+    expect(newerSnapshot(prop, { updatedAt: "garbage", content: "x" })).toBe(prop)
   })
 })

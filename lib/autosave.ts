@@ -24,6 +24,21 @@ export type Autosave = {
   dispose(): void
 }
 
+export type NoteSnapshot = { updatedAt: string; content: string }
+
+/**
+ * The note text to start editing from: `remembered` (what this tab last saved or typed) unless the
+ * page's `note` is strictly newer. Pages shown again from the router cache carry the note as it was
+ * first loaded, which is older than this tab's own saves.
+ */
+export function newerSnapshot<A extends NoteSnapshot, B extends NoteSnapshot>(note: A, remembered: B | undefined): A | B {
+  if (!remembered) return note
+  const a = Date.parse(note.updatedAt)
+  const b = Date.parse(remembered.updatedAt)
+  if (Number.isNaN(a) || Number.isNaN(b)) return note
+  return b >= a ? remembered : note
+}
+
 const UNREACHABLE = "Couldn't reach the server"
 
 /**
@@ -35,6 +50,8 @@ export function createAutosave(opts: {
   initialUpdatedAt: string
   save(content: string, expectedUpdatedAt: string): Promise<SaveResult>
   onStatus(s: AutosaveStatus): void
+  /** A save of `content` succeeded; the note's `updatedAt` is now `updatedAt`. */
+  onSaved?(content: string, updatedAt: string): void
   delayMs?: number
   backoffMs?: number[]
 }): Autosave {
@@ -115,6 +132,7 @@ export function createAutosave(opts: {
       expected = r.updatedAt
       saved = content
       attempts = 0
+      if (!disposed) opts.onSaved?.(content, r.updatedAt)
       if (!isDirty()) setStatus({ state: "saved" })
       else {
         setStatus({ state: "pending" })
@@ -124,6 +142,7 @@ export function createAutosave(opts: {
       }
       return
     }
+    const wanted = again
     again = false
     if (r.kind === "unreachable" || r.kind === "server") {
       attempts += 1
@@ -137,8 +156,17 @@ export function createAutosave(opts: {
       return
     }
     attempts = 0
-    clearTimers()
     const reason = r.kind === "conflict" || r.kind === "gone" ? r.kind : "invalid"
+    if (reason === "invalid" && latest !== content) {
+      // Rejected, but newer text (likely the fix) was typed meanwhile: save that instead of showing
+      // an error about text that's already gone.
+      clearTimeout(retry)
+      retry = undefined
+      setStatus({ state: "pending" })
+      if (wanted || debounce === undefined) request()
+      return
+    }
+    clearTimers()
     setStatus({ state: "paused", reason, message: r.message })
   }
 

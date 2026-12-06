@@ -17,7 +17,7 @@ export function NoteView({ note, folders }: { note: Note; folders: Folder[] }) {
   const router = useRouter()
   const folder = folders.find((f) => f.path === note.folder)
   const folderLabel = folder?.parent === null || note.folder === "" ? "Vault root" : note.folder
-  const autosave = useAutosave(note.id, note.updatedAt)
+  const autosave = useAutosave(note)
 
   async function openWikilink(target: string) {
     try {
@@ -54,7 +54,7 @@ export function NoteView({ note, folders }: { note: Note; folders: Folder[] }) {
       </header>
       <NoteEditor
         key={note.id}
-        initialContent={note.content}
+        initialContent={autosave.initialContent}
         onChange={autosave.edit}
         onBlur={() => void autosave.flush()}
         onWikilink={openWikilink}
