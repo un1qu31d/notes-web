@@ -183,6 +183,25 @@ describe("createAutosave", () => {
     expect(last()).toEqual({ state: "saved" })
   })
 
+  it("resume() without content re-sends the text even if it matches the last save (Keep mine after undo)", async () => {
+    const { autosave, calls, last } = setup()
+    autosave.edit("mine")
+    await vi.advanceTimersByTimeAsync(1000)
+    calls[0].resolve(ok("t1")) // the server held "mine"…
+    await settle()
+    autosave.edit("mine2")
+    await vi.advanceTimersByTimeAsync(1000)
+    calls[1].resolve(fail("conflict")) // …but someone else changed it since
+    await settle()
+    autosave.edit("mine") // undone back to the text this tab last saved
+    autosave.resume("t9")
+    expect(calls[2]).toMatchObject({ content: "mine", expected: "t9" }) // still overwrites theirs
+    calls[2].resolve(ok("t10"))
+    await settle()
+    expect(last()).toEqual({ state: "saved" })
+    expect(autosave.dirty).toBe(false)
+  })
+
   it("resume() with the loaded content makes it the saved text (Load latest)", async () => {
     const { autosave, save, calls, last } = setup()
     autosave.edit("mine")

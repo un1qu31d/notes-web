@@ -1,6 +1,6 @@
 "use server"
 
-import { notesList, notesUpdate } from "@un1qu31d/notes-sdk"
+import { notesCreate, notesFindOne, notesList, notesUpdate, type Note } from "@un1qu31d/notes-sdk"
 import "@/lib/notes-client"
 import { refresh } from "next/cache"
 import { isErrorResponse, messageFor, UNEXPECTED, UNREACHABLE } from "@/lib/api-errors"
@@ -93,4 +93,76 @@ export async function saveNote(
   if (typeof data?.updatedAt !== "string") return { ok: false, kind: "server", message: UNEXPECTED }
   if (body.title !== undefined || body.folder !== undefined) refresh()
   return { ok: true, updatedAt: data.updatedAt, title: data.title, folder: data.folder }
+}
+
+const GONE = "This note was deleted somewhere else."
+
+/** The note as the server holds it now ("Load latest", "Keep mine"). `gone`: it was deleted. */
+export async function loadNote(
+  id: number,
+): Promise<{ ok: true; note: Note } | { ok: false; message: string; gone?: true }> {
+  if (!Number.isInteger(id) || id <= 0) return { ok: false, message: "Invalid note" }
+  let result: Awaited<ReturnType<typeof notesFindOne>>
+  try {
+    result = await notesFindOne({ path: { id } })
+  } catch {
+    return { ok: false, message: UNREACHABLE }
+  }
+  const { data, error, response } = result
+  if (response?.status === 404) return { ok: false, gone: true, message: GONE }
+  if (error !== undefined || !response?.ok) return { ok: false, message: messageFor(error, response) }
+  if (typeof data?.id !== "number" || typeof data.content !== "string" || typeof data.updatedAt !== "string") {
+    return { ok: false, message: UNEXPECTED }
+  }
+  return { ok: true, note: data }
+}
+
+const TAKEN = "A note with that name already exists here"
+
+/**
+ * Creates a note deleted elsewhere again, with the user's text, in `folder` ("Restore here"). If
+ * `title` is taken by now, tries `{title} (restored)` once.
+ */
+export async function restoreNote(
+  folder: string,
+  title: string,
+  content: string,
+): Promise<{ ok: true; href: string } | { ok: false; message: string }> {
+  const MAX = 1024
+  if (
+    typeof folder !== "string" ||
+    typeof title !== "string" ||
+    typeof content !== "string" ||
+    folder.length > MAX ||
+    title.length > MAX
+  ) {
+    return { ok: false, message: "Invalid restore request" }
+  }
+
+  let created: Note | undefined
+  for (const name of [title, `${title} (restored)`]) {
+    let result: Awaited<ReturnType<typeof notesCreate>>
+    try {
+      result = await notesCreate({ body: { folder, title: name, content } })
+    } catch {
+      return { ok: false, message: UNREACHABLE }
+    }
+    const { data, error, response } = result
+    if (!response) return { ok: false, message: UNREACHABLE }
+    if (error === undefined && response.ok) {
+      if (typeof data?.id !== "number") return { ok: false, message: UNEXPECTED }
+      created = data
+      break
+    }
+    if (response.status === 409 && isErrorResponse(error) && error.code === "NOTE_ALREADY_EXISTS") continue
+    return { ok: false, message: messageFor(error, response) }
+  }
+  if (!created) return { ok: false, message: TAKEN }
+
+  refresh() // the side menu lists the note again
+  try {
+    return { ok: true, href: noteHref(await getFolders(), created) }
+  } catch {
+    return { ok: true, href: "/" } // created, but its folder can't be found to link to
+  }
 }

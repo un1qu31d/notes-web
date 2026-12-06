@@ -1,12 +1,14 @@
 "use client"
 
+import { useRef } from "react"
 import { useRouter } from "next/navigation"
 import { formatDistanceToNow } from "date-fns"
 import { FolderIcon } from "lucide-react"
 import type { Folder, Note } from "@un1qu31d/notes-sdk"
 import { settleBeforeLeaving } from "@/components/editor/leave-guard"
-import { NoteEditor } from "@/components/editor/note-editor"
+import { NoteEditor, type NoteEditorHandle } from "@/components/editor/note-editor"
 import { useAutosave } from "@/components/editor/use-autosave"
+import { NoteConflictBar } from "@/components/note-conflict-bar"
 import { NoteStatus } from "@/components/note-status"
 import { Badge } from "@/components/ui/badge"
 import { toast } from "@/components/ui/toast"
@@ -18,6 +20,7 @@ export function NoteView({ note, folders }: { note: Note; folders: Folder[] }) {
   const folder = folders.find((f) => f.path === note.folder)
   const folderLabel = folder?.parent === null || note.folder === "" ? "Vault root" : note.folder
   const autosave = useAutosave(note)
+  const editor = useRef<NoteEditorHandle>(null)
 
   async function openWikilink(target: string) {
     try {
@@ -31,6 +34,7 @@ export function NoteView({ note, folders }: { note: Note; folders: Folder[] }) {
 
   return (
     <article className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-6 py-6">
+      <NoteConflictBar status={autosave.status} note={note} editor={editor} autosave={autosave} />
       <header className="flex flex-col gap-2">
         <h1 className="text-2xl font-semibold tracking-tight break-words">{note.title}</h1>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-muted-foreground">
@@ -54,6 +58,7 @@ export function NoteView({ note, folders }: { note: Note; folders: Folder[] }) {
       </header>
       <NoteEditor
         key={note.id}
+        ref={editor}
         initialContent={autosave.initialContent}
         onChange={autosave.edit}
         onBlur={() => void autosave.flush()}

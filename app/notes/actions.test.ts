@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-vi.mock("@un1qu31d/notes-sdk", () => ({ notesList: vi.fn(), notesUpdate: vi.fn() }))
+vi.mock("@un1qu31d/notes-sdk", () => ({ notesList: vi.fn(), notesUpdate: vi.fn(), notesFindOne: vi.fn(), notesCreate: vi.fn() }))
 vi.mock("next/cache", () => ({ refresh: vi.fn() }))
 vi.mock("@/lib/notes-client", () => ({}))
 vi.mock("@/lib/folders", () => ({ getFolders: vi.fn() }))
 
-import { notesList, notesUpdate } from "@un1qu31d/notes-sdk"
+import { notesCreate, notesFindOne, notesList, notesUpdate } from "@un1qu31d/notes-sdk"
+import { getFolders } from "@/lib/folders"
 import { refresh } from "next/cache"
-import { resolveWikilink, saveNote } from "@/app/notes/actions"
+import { loadNote, resolveWikilink, restoreNote, saveNote } from "@/app/notes/actions"
 
 describe("resolveWikilink input validation", () => {
   beforeEach(() => vi.mocked(notesList).mockClear())
@@ -136,5 +137,101 @@ describe("saveNote", () => {
     const r = await saveNote(...(args as Parameters<typeof saveNote>))
     expect(r).toEqual({ ok: false, kind: "invalid", message: "Invalid save request" })
     expect(notesUpdate).not.toHaveBeenCalled()
+  })
+})
+
+describe("loadNote", () => {
+  beforeEach(() => vi.mocked(notesFindOne).mockReset())
+  const note = { id: 3, title: "A", folder: "f", content: "theirs", updatedAt: "T5" }
+
+  it("returns the note", async () => {
+    vi.mocked(notesFindOne).mockResolvedValue({ data: note, response: res(200) } as never)
+    expect(await loadNote(3)).toEqual({ ok: true, note })
+    expect(notesFindOne).toHaveBeenCalledWith({ path: { id: 3 } })
+  })
+
+  it("says so when the note is gone", async () => {
+    vi.mocked(notesFindOne).mockResolvedValue({ error: err(404, "NOTE_NOT_FOUND", "Note not found"), response: res(404) } as never)
+    expect(await loadNote(3)).toEqual({ ok: false, gone: true, message: "This note was deleted somewhere else." })
+  })
+
+  it("returns the API's message on other errors", async () => {
+    vi.mocked(notesFindOne).mockResolvedValue({ error: err(500, "INTERNAL_ERROR", "Kaput"), response: res(500) } as never)
+    expect(await loadNote(3)).toEqual({ ok: false, message: "Kaput" })
+  })
+
+  it("handles an unreachable API (no response, or a throw)", async () => {
+    vi.mocked(notesFindOne).mockResolvedValueOnce({ error: new TypeError("fetch failed") } as never)
+    expect(await loadNote(3)).toMatchObject({ ok: false, message: expect.stringContaining("Couldn't reach") })
+    vi.mocked(notesFindOne).mockRejectedValueOnce(new Error("boom"))
+    expect(await loadNote(3)).toMatchObject({ ok: false, message: expect.stringContaining("Couldn't reach") })
+  })
+
+  it("rejects a malformed note", async () => {
+    vi.mocked(notesFindOne).mockResolvedValue({ data: { id: 3 }, response: res(200) } as never)
+    expect(await loadNote(3)).toMatchObject({ ok: false })
+  })
+
+  it.each([[0], [-1], [1.5], ["3"], [null]])("rejects id %j without calling the API", async (id) => {
+    expect(await loadNote(id as number)).toEqual({ ok: false, message: "Invalid note" })
+    expect(notesFindOne).not.toHaveBeenCalled()
+  })
+})
+
+describe("restoreNote", () => {
+  beforeEach(() => {
+    vi.mocked(notesCreate).mockReset()
+    vi.mocked(refresh).mockReset()
+    vi.mocked(getFolders).mockReset()
+    vi.mocked(getFolders).mockResolvedValue([{ id: 9, path: "f" }] as never)
+  })
+  const created = (title: string) => ({ data: { id: 12, title, folder: "f", content: "mine", updatedAt: "T1" }, response: res(201) })
+  const exists = { error: err(409, "NOTE_ALREADY_EXISTS", "exists"), response: res(409) }
+
+  it("creates the note in its folder with the user's text and returns its href", async () => {
+    vi.mocked(notesCreate).mockResolvedValue(created("Plan") as never)
+    expect(await restoreNote("f", "Plan", "mine")).toEqual({ ok: true, href: "/folders/9/notes/12" })
+    expect(notesCreate).toHaveBeenCalledWith({ body: { folder: "f", title: "Plan", content: "mine" } })
+    expect(refresh).toHaveBeenCalled()
+  })
+
+  it("retries once as '{title} (restored)' when the title is taken", async () => {
+    vi.mocked(notesCreate).mockResolvedValueOnce(exists as never).mockResolvedValueOnce(created("Plan (restored)") as never)
+    expect(await restoreNote("f", "Plan", "mine")).toEqual({ ok: true, href: "/folders/9/notes/12" })
+    expect(vi.mocked(notesCreate).mock.calls[1][0]).toEqual({ body: { folder: "f", title: "Plan (restored)", content: "mine" } })
+  })
+
+  it("gives up if '{title} (restored)' is taken too", async () => {
+    vi.mocked(notesCreate).mockResolvedValue(exists as never)
+    expect(await restoreNote("f", "Plan", "mine")).toEqual({ ok: false, message: "A note with that name already exists here" })
+    expect(notesCreate).toHaveBeenCalledTimes(2)
+  })
+
+  it("returns the API's message on other errors, without retrying", async () => {
+    vi.mocked(notesCreate).mockResolvedValue({ error: err(400, "VALIDATION_FAILED", "bad", [{ message: "Invalid frontmatter" }]), response: res(400) } as never)
+    expect(await restoreNote("f", "Plan", "mine")).toEqual({ ok: false, message: "Invalid frontmatter" })
+    expect(notesCreate).toHaveBeenCalledTimes(1)
+  })
+
+  it("handles an unreachable API", async () => {
+    vi.mocked(notesCreate).mockRejectedValue(new Error("boom"))
+    expect(await restoreNote("f", "Plan", "mine")).toMatchObject({ ok: false, message: expect.stringContaining("Couldn't reach") })
+  })
+
+  it("still succeeds when the folder list can't be loaded (goes home)", async () => {
+    vi.mocked(notesCreate).mockResolvedValue(created("Plan") as never)
+    vi.mocked(getFolders).mockRejectedValue(new Error("Couldn't load folders"))
+    expect(await restoreNote("f", "Plan", "mine")).toEqual({ ok: true, href: "/" })
+  })
+
+  it.each([
+    ["non-string folder", [1, "Plan", "x"]],
+    ["non-string title", ["f", null, "x"]],
+    ["non-string content", ["f", "Plan", 5]],
+    ["over-long folder", ["f".repeat(1025), "Plan", "x"]],
+    ["over-long title", ["f", "t".repeat(1025), "x"]],
+  ])("rejects %s without calling the API", async (_n, args) => {
+    expect(await restoreNote(...(args as [string, string, string]))).toEqual({ ok: false, message: "Invalid restore request" })
+    expect(notesCreate).not.toHaveBeenCalled()
   })
 })

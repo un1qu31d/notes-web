@@ -22,8 +22,8 @@ type Session = {
 type Memory = {
   /** As of this tab's last save, resume, or the page it started from. */
   updatedAt: string
-  /** The text the server holds as of `updatedAt`. */
-  saved: string
+  /** The text the server holds as of `updatedAt`; undefined once unknown (after "Keep mine"). */
+  saved: string | undefined
   /** The editor's latest text, saved or not. */
   content: string
   session?: Session
@@ -131,7 +131,10 @@ export function createNoteSessions(deps: {
         flush: () => s.ctl.flush(),
         resume(updatedAt, content) {
           mem.updatedAt = updatedAt
+          // Keep mine: the server holds their text until the user's lands, so it's unsaved even if
+          // it matches what this tab saved last.
           if (content !== undefined) mem.saved = mem.content = content
+          else mem.saved = undefined
           s.ctl.resume(updatedAt, content)
         },
         detach() {

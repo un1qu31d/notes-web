@@ -206,7 +206,10 @@ export function createAutosave(opts: {
       if (disposed) return
       expected = updatedAt
       attempts = 0
+      // Keep mine: the server's text is unknown now (theirs), so the editor's is unsaved even if it
+      // matches what this tab saved last.
       if (content !== undefined) latest = saved = content
+      else saved = undefined
       status = { state: "pending" } // leave the pause before deciding what to show
       if (isDirty()) {
         if (inFlight) again = true

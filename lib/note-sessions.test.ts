@@ -198,6 +198,33 @@ describe("createNoteSessions", () => {
     expect(sessions.initial(note)).toEqual(expect.objectContaining({ updatedAt: T5, content: "mine" }))
   })
 
+  it("resume() without content (Keep mine) re-queues the text on return even if it matches the last save", async () => {
+    const { sessions, calls } = setup()
+    const page = sessions.attach(note, statuses().show)
+    page.edit("mine")
+    await vi.advanceTimersByTimeAsync(1000)
+    calls[0].resolve(ok(T1)) // the server held "mine"…
+    await settle()
+    page.edit("mine2")
+    await vi.advanceTimersByTimeAsync(1000)
+    calls[1].resolve({ ok: false, kind: "conflict", message: "Changed elsewhere" }) // …then theirs
+    await settle()
+    page.edit("mine") // undone back to the text this tab last saved
+    page.resume(T2) // Keep mine
+    expect(calls[2]).toMatchObject({ content: "mine", expected: T2 })
+    calls[2].resolve({ ok: false, kind: "unreachable", message: "offline" })
+    await settle()
+    page.detach() // leaving flushes it again…
+    expect(calls[3]).toMatchObject({ content: "mine", expected: T2 })
+    calls[3].resolve({ ok: false, kind: "invalid", message: "Rejected" }) // …and the hidden session stops
+    await settle()
+    const again = sessions.attach(note, statuses().show) // the page comes back with older props
+    expect(sessions.initial(note).content).toBe("mine")
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(calls[4]).toMatchObject({ content: "mine", expected: T2 }) // still unsaved: sent again
+    again.detach()
+  })
+
   it("ignores edits from a page after it detached", async () => {
     const { sessions, save } = setup()
     const page = sessions.attach(note, statuses().show)

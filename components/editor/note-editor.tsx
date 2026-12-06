@@ -24,6 +24,8 @@ import { wikilinks } from "@/components/editor/wikilink"
 export type NoteEditorHandle = {
   /** Replace the whole text in one transaction (e.g. "Load latest"). Doesn't call `onChange`. */
   replaceContent(content: string): void
+  /** The text now, with the note's own line breaks (as `onChange` gives it). */
+  getContent(): string | undefined
 }
 
 export type NoteEditorProps = {
@@ -67,6 +69,7 @@ export function NoteEditor({ initialContent, onChange, onBlur, onWikilink, onTog
       if (!v) return
       v.dispatch({ ...replaceContentSpec(v.state, content), annotations: replaced.of(true) })
     },
+    getContent: () => view.current?.state.sliceDoc(),
   }))
 
   useEffect(() => {

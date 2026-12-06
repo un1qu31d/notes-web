@@ -1,9 +1,12 @@
 import { CheckIcon, CircleAlertIcon, Loader2Icon, RefreshCwIcon } from "lucide-react"
 import { cn } from "cn"
 import type { AutosaveStatus } from "@/lib/autosave"
+import { conflictKind } from "@/lib/conflict"
 
 /** The autosave marker in the note header: "Saving…", "Saved", "Couldn't save — retrying", or why saving paused. */
 export function NoteStatus({ status }: { status: AutosaveStatus }) {
+  // A note changed or deleted elsewhere is shown by the bar above the note instead.
+  if (conflictKind(status)) return null
   let icon: React.ReactNode
   let text: string
   switch (status.state) {
