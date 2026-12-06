@@ -20,6 +20,46 @@ import type { FolderFormState } from "./actions"
 const ROOT = ""
 const labelOf = (path: string) => (path === ROOT ? "Vault root" : path)
 
+/** Words of the query, so "proj 26" or "2026/q" match "Projects/2026/Q1". */
+const wordsOf = (query: string) => query.toLowerCase().split(/[\s/]+/).filter(Boolean)
+
+/** Every word appears in the label, in any order. */
+function matches(path: string, query: string): boolean {
+  const label = labelOf(path).toLowerCase()
+  return wordsOf(query).every((word) => label.includes(word))
+}
+
+/** The label with the query's words in bold, as an autocomplete hint. */
+function Highlighted({ path, query }: { path: string; query: string }) {
+  const label = labelOf(path)
+  const words = wordsOf(query)
+  if (!words.length) return label
+  const bold = new Array<boolean>(label.length).fill(false)
+  const lower = label.toLowerCase()
+  for (const word of words) {
+    for (let at = lower.indexOf(word); at !== -1; at = lower.indexOf(word, at + 1)) {
+      bold.fill(true, at, at + word.length)
+    }
+  }
+  const parts: { text: string; bold: boolean }[] = []
+  for (let i = 0; i < label.length; i++) {
+    const last = parts.at(-1)
+    if (last && last.bold === bold[i]) last.text += label[i]
+    else parts.push({ text: label[i], bold: bold[i] })
+  }
+  return parts.map((part, i) =>
+    part.bold ? (
+      <strong key={i} className="font-semibold text-foreground">
+        {part.text}
+      </strong>
+    ) : (
+      <span key={i} className="text-muted-foreground">
+        {part.text}
+      </span>
+    ),
+  )
+}
+
 type FolderFormProps = {
   action: (prev: FolderFormState, formData: FormData) => Promise<FolderFormState>
   /** Starting parent and name: empty to add, the folder's own values to edit. */
@@ -38,6 +78,9 @@ export function FolderForm({ action, initial, parents, loadFailed = false, title
   const [state, formAction, pending] = useActionState(action, initial)
   // Controlled, so React's form reset after an action doesn't clear the choice.
   const [parent, setParent] = useState(initial.parent)
+  // What's typed in the parent box; while it still shows the chosen folder, the whole list shows.
+  const [query, setQuery] = useState(labelOf(initial.parent))
+  const searching = query !== labelOf(parent)
   const items = [ROOT, ...parents]
 
   return (
@@ -56,16 +99,35 @@ export function FolderForm({ action, initial, parents, loadFailed = false, title
                 name="parent"
                 value={parent}
                 onValueChange={(value) => setParent(value ?? ROOT)}
+                inputValue={query}
+                onInputValueChange={setQuery}
                 itemToStringLabel={labelOf}
+                filter={(path: string, q: string) => !searching || matches(path, q)}
                 autoHighlight
               >
-                <ComboboxInput id="parent" placeholder="Search folders" />
+                <ComboboxInput
+                  id="parent"
+                  placeholder="Type to search folders"
+                  // While it shows the chosen folder's name, select it, so typing starts a new search
+                  // instead of appending. Mid-search, a click just places the caret.
+                  onFocus={(event) => {
+                    const input = event.currentTarget
+                    requestAnimationFrame(() => input.select())
+                  }}
+                  onClick={(event) => {
+                    if (!searching) event.currentTarget.select()
+                  }}
+                  // Leaving mid-search keeps the chosen folder, so show its name again.
+                  onBlur={() => setQuery(labelOf(parent))}
+                />
                 <ComboboxContent>
                   <ComboboxEmpty>No folder matches</ComboboxEmpty>
                   <ComboboxList>
                     {(path: string) => (
                       <ComboboxItem key={path} value={path}>
-                        {labelOf(path)}
+                        <span className="truncate">
+                          {searching ? <Highlighted path={path} query={query} /> : labelOf(path)}
+                        </span>
                       </ComboboxItem>
                     )}
                   </ComboboxList>
