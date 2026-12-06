@@ -46,8 +46,11 @@ export type Attached = {
  */
 export function createNoteSessions(deps: {
   save(noteId: number, content: string, expectedUpdatedAt: string): Promise<SaveResult>
-  /** Warn before the tab closes while `dirty()`; returns the function that removes the warning. */
-  guardUnload(dirty: () => boolean): () => void
+  /**
+   * Warn before the tab closes while `dirty()`, and call `flush()` when the page is hidden (mobile
+   * browsers may discard it without `beforeunload`); returns the function that removes both.
+   */
+  guardUnload(dirty: () => boolean, flush: () => Promise<void>): () => void
   delayMs?: number
   backoffMs?: number[]
 }) {
@@ -89,7 +92,10 @@ export function createNoteSessions(deps: {
         if (m?.session === session) m.session = undefined
       },
     }
-    const unguard = deps.guardUnload(() => session.ctl.dirty)
+    const unguard = deps.guardUnload(
+      () => session.ctl.dirty,
+      () => session.ctl.flush(),
+    )
     return session
   }
 

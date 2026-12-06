@@ -12,17 +12,24 @@ function setup() {
       new Promise<SaveResult>((resolve) => calls.push({ noteId, content, expected, resolve })),
   )
   const guards = new Set<() => boolean>()
+  const flushes = new Set<() => Promise<void>>()
   const sessions = createNoteSessions({
     save,
-    guardUnload(dirty) {
+    guardUnload(dirty, flush) {
       guards.add(dirty)
-      return () => guards.delete(dirty)
+      flushes.add(flush)
+      return () => {
+        guards.delete(dirty)
+        flushes.delete(flush)
+      }
     },
     backoffMs: [100],
   })
   /** Would closing the tab warn now? */
   const warns = () => [...guards].some((d) => d())
-  return { sessions, save, calls, guards, warns }
+  /** The page goes hidden (tab switch, iOS closing it): what `useAutosave` does on visibilitychange. */
+  const hide = () => [...flushes].forEach((f) => void f())
+  return { sessions, save, calls, guards, warns, hide }
 }
 
 const T0 = "2026-12-06T10:00:00.000Z"
@@ -319,6 +326,14 @@ describe("createNoteSessions", () => {
     await vi.advanceTimersByTimeAsync(1000)
     expect(calls[4]).toMatchObject({ content: "mine", expected: T2 }) // still unsaved: sent again
     again.detach()
+  })
+
+  it("saves pending text at once when the page is hidden, without waiting for the debounce", async () => {
+    const { sessions, calls, hide } = setup()
+    const page = sessions.attach(note, statuses().show)
+    page.edit("start a")
+    hide()
+    expect(calls[0]).toMatchObject({ content: "start a", expected: T0 })
   })
 
   it("ignores edits from a page after it detached", async () => {

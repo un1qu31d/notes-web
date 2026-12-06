@@ -28,14 +28,28 @@ function createStatusStore() {
 
 const sessions = createNoteSessions({
   save: (noteId, content, expected) => saveNote(noteId, { content }, expected),
-  guardUnload(dirty) {
+  guardUnload(dirty, flush) {
     const warn = (e: BeforeUnloadEvent) => {
       if (!dirty()) return
       e.preventDefault()
       e.returnValue = "" // older browsers
     }
+    // iOS Safari never fires beforeunload: when the tab is switched away from or closed, save now,
+    // since the page may be discarded without another chance.
+    const save = () => {
+      if (dirty()) void flush()
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") save()
+    }
     window.addEventListener("beforeunload", warn)
-    return () => window.removeEventListener("beforeunload", warn)
+    document.addEventListener("visibilitychange", onVisibility)
+    window.addEventListener("pagehide", save)
+    return () => {
+      window.removeEventListener("beforeunload", warn)
+      document.removeEventListener("visibilitychange", onVisibility)
+      window.removeEventListener("pagehide", save)
+    }
   },
 })
 
