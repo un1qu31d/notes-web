@@ -25,3 +25,9 @@
 - shadcn `Sidebar` in the root layout; collapses behind a trigger on mobile.
 - Folders nested by `parent` (root hidden), collapsible, note count badge; "No folders yet" / "Couldn't load folders"; + links to `/folders/new`. Folders aren't clickable yet.
 - `getFolders()` is `'use cache'` with `cacheTag("folders")`; the create action calls `updateTag("folders")`. The tree renders at request time (`connection()` inside Suspense) so the build never calls the API and a failure isn't baked into the static shell.
+
+## Addendum: parent picker (2026-12-06)
+
+- The Path field is replaced by **Parent folder** (searchable combobox of existing folders, default "Vault root") and **Name**, so parents can't be misspelled.
+- The action joins them into `path` for the existing `CreateFolder` body — no API change needed. Names containing `/` or `\` are rejected so a typed parent can't sneak back in.
+- If folders can't load, the form still works with only the vault root.
