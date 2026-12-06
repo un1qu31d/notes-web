@@ -1,14 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-vi.mock("@un1qu31d/notes-sdk", () => ({ notesList: vi.fn(), notesUpdate: vi.fn(), notesFindOne: vi.fn(), notesCreate: vi.fn() }))
+vi.mock("@un1qu31d/notes-sdk", () => ({ notesList: vi.fn(), notesUpdate: vi.fn(), notesFindOne: vi.fn(), notesCreate: vi.fn(), notesRemove: vi.fn() }))
+vi.mock("next/navigation", () => ({ redirect: vi.fn((url: string) => { throw new Error(`REDIRECT:${url}`) }) }))
 vi.mock("next/cache", () => ({ refresh: vi.fn() }))
 vi.mock("@/lib/notes-client", () => ({}))
 vi.mock("@/lib/folders", () => ({ getFolders: vi.fn() }))
+vi.mock("@/lib/notes", async (orig) => ({ ...(await orig<typeof import("@/lib/notes")>()), getFolderNotes: vi.fn() }))
 
-import { notesCreate, notesFindOne, notesList, notesUpdate } from "@un1qu31d/notes-sdk"
+import { notesCreate, notesFindOne, notesList, notesRemove, notesUpdate } from "@un1qu31d/notes-sdk"
 import { getFolders } from "@/lib/folders"
 import { refresh } from "next/cache"
-import { loadNote, resolveWikilink, restoreNote, saveNote } from "@/app/notes/actions"
+import { UNREACHABLE } from "@/lib/api-errors"
+import { getFolderNotes } from "@/lib/notes"
+import { redirect } from "next/navigation"
+import { createNote, deleteNote, loadNote, resolveWikilink, restoreNote, saveNote } from "@/app/notes/actions"
 
 describe("resolveWikilink input validation", () => {
   beforeEach(() => vi.mocked(notesList).mockClear())
@@ -238,5 +243,110 @@ describe("restoreNote", () => {
   ])("rejects %s without calling the API", async (_n, args) => {
     expect(await restoreNote(...(args as [string, string, string]))).toEqual({ ok: false, message: "Invalid restore request" })
     expect(notesCreate).not.toHaveBeenCalled()
+  })
+})
+
+describe("createNote", () => {
+  const folders = [
+    { id: 1, path: "", parent: null },
+    { id: 4, path: "Work", parent: "" },
+  ]
+  beforeEach(() => {
+    vi.mocked(notesCreate).mockReset()
+    vi.mocked(refresh).mockReset()
+    vi.mocked(redirect).mockClear()
+    vi.mocked(getFolders).mockResolvedValue(folders as never)
+    vi.mocked(getFolderNotes).mockReset()
+    vi.mocked(getFolderNotes).mockResolvedValue({ items: [{ title: "Untitled" }], nextCursor: null } as never)
+  })
+  const created = { data: { id: 9, title: "Untitled 2", folder: "Work", updatedAt: "T" }, response: res(201) }
+
+  it.each([["a string", "4"], ["zero", 0], ["negative", -1], ["fractional", 1.5], ["NaN", NaN]])(
+    "rejects %s id without calling the API",
+    async (_n, id) => {
+      expect(await createNote(id as number)).toEqual({ error: "Invalid folder" })
+      expect(notesCreate).not.toHaveBeenCalled()
+    },
+  )
+
+  it("creates under the next free title in the server-known folder path, then redirects with ?new=1", async () => {
+    vi.mocked(notesCreate).mockResolvedValue(created as never)
+    await expect(createNote(4)).rejects.toThrow("REDIRECT:/folders/4/notes/9?new=1")
+    expect(notesCreate).toHaveBeenCalledWith({ body: { folder: "Work", title: "Untitled 2", content: "" } })
+    expect(refresh).toHaveBeenCalled()
+  })
+
+  it("pages through every page of titles", async () => {
+    vi.mocked(getFolderNotes)
+      .mockResolvedValueOnce({ items: [{ title: "Untitled" }], nextCursor: 5 } as never)
+      .mockResolvedValueOnce({ items: [{ title: "Untitled 2" }], nextCursor: null } as never)
+    vi.mocked(notesCreate).mockResolvedValue(created as never)
+    await expect(createNote(4)).rejects.toThrow("REDIRECT")
+    expect(getFolderNotes).toHaveBeenNthCalledWith(2, 4, 5)
+    expect(vi.mocked(notesCreate).mock.calls[0][0]?.body?.title).toBe("Untitled 3")
+  })
+
+  it("retries once with the next title on a 409", async () => {
+    vi.mocked(notesCreate)
+      .mockResolvedValueOnce({ error: err(409, "NOTE_ALREADY_EXISTS"), response: res(409) } as never)
+      .mockResolvedValueOnce(created as never)
+    await expect(createNote(4)).rejects.toThrow("REDIRECT")
+    expect(vi.mocked(notesCreate).mock.calls.map((c) => c[0]?.body?.title)).toEqual(["Untitled 2", "Untitled 3"])
+  })
+
+  it("gives up after the second 409", async () => {
+    vi.mocked(notesCreate).mockResolvedValue({ error: err(409, "NOTE_ALREADY_EXISTS"), response: res(409) } as never)
+    expect(await createNote(4)).toEqual({ error: "A note with that name already exists here" })
+    expect(notesCreate).toHaveBeenCalledTimes(2)
+    expect(redirect).not.toHaveBeenCalled()
+  })
+
+  it("errors for an unknown folder without creating", async () => {
+    expect(await createNote(99)).toEqual({ error: "This folder no longer exists. It may have been deleted." })
+    expect(notesCreate).not.toHaveBeenCalled()
+  })
+
+  it("reports an unreachable API", async () => {
+    vi.mocked(notesCreate).mockRejectedValue(new Error("x"))
+    expect(await createNote(4)).toEqual({ error: UNREACHABLE })
+  })
+})
+
+describe("deleteNote", () => {
+  beforeEach(() => {
+    vi.mocked(notesRemove).mockReset()
+    vi.mocked(refresh).mockReset()
+    vi.mocked(redirect).mockClear()
+  })
+
+  it.each([["id 0", [0, 4]], ["string id", ["1", 4]], ["bad folder", [1, -2]], ["fraction", [1.5, 4]]])(
+    "rejects %s without calling the API",
+    async (_n, args) => {
+      expect(await deleteNote(...(args as [number, number]))).toEqual({ error: "Invalid note" })
+      expect(notesRemove).not.toHaveBeenCalled()
+    },
+  )
+
+  it("deletes, refreshes and goes to the folder", async () => {
+    vi.mocked(notesRemove).mockResolvedValue({ response: res(204) } as never)
+    await expect(deleteNote(9, 4)).rejects.toThrow("REDIRECT:/folders/4")
+    expect(notesRemove).toHaveBeenCalledWith({ path: { id: 9 } })
+    expect(refresh).toHaveBeenCalled()
+  })
+
+  it("counts a 404 as done", async () => {
+    vi.mocked(notesRemove).mockResolvedValue({ error: err(404, "NOT_FOUND"), response: res(404) } as never)
+    await expect(deleteNote(9, 4)).rejects.toThrow("REDIRECT:/folders/4")
+  })
+
+  it("returns other failures", async () => {
+    vi.mocked(notesRemove).mockResolvedValue({ error: err(500, "X", "boom"), response: res(500) } as never)
+    expect(await deleteNote(9, 4)).toEqual({ error: "boom" })
+    expect(redirect).not.toHaveBeenCalled()
+  })
+
+  it("reports an unreachable API", async () => {
+    vi.mocked(notesRemove).mockRejectedValue(new Error("x"))
+    expect(await deleteNote(9, 4)).toEqual({ error: UNREACHABLE })
   })
 })

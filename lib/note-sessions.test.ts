@@ -45,6 +45,28 @@ afterEach(() => {
 })
 
 describe("createNoteSessions", () => {
+  it("stopSaving stops the note's session: no save fires, no warning", async () => {
+    const { sessions, save, warns } = setup()
+    const page = sessions.attach(note, statuses().show)
+    page.edit("start a")
+    sessions.stopSaving(note.id)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(save).not.toHaveBeenCalled()
+    expect(warns()).toBe(false)
+  })
+
+  it("a page attached again after stopSaving saves its unsaved text", async () => {
+    const { sessions, save, calls } = setup()
+    const page = sessions.attach(note, statuses().show)
+    page.edit("start a")
+    sessions.stopSaving(note.id)
+    page.detach()
+    sessions.attach(note, statuses().show)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(calls[0]).toMatchObject({ content: "start a", expected: T0 })
+  })
+
   it("keeps saving after cleanup → remount → the cleanup's flush settles (StrictMode)", async () => {
     const { sessions, save, calls, warns } = setup()
     const first = sessions.attach(note, statuses().show)

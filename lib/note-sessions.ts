@@ -99,6 +99,14 @@ export function createNoteSessions(deps: {
       return newerSnapshot(note, memory.get(note.id))
     },
 
+    /**
+     * Stop saving the note (it is being deleted: nothing may save against it, or a 404 would show
+     * "deleted elsewhere"). The memory stays, so a page can attach again if the delete fails.
+     */
+    stopSaving(noteId: number) {
+      memory.get(noteId)?.session?.stop()
+    },
+
     /** Show `note` in a page: reuse or start its session, and send its status to `show`. */
     attach(note: NoteProps, show: (s: AutosaveStatus) => void): Attached {
       const noteId = note.id

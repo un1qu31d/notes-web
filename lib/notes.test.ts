@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Folder, Note } from "@un1qu31d/notes-sdk"
-import { noteHref, notePreview, pickWikilinkMatch } from "@/lib/notes"
+import { nextUntitledTitle, noteHref, notePreview, pickWikilinkMatch } from "@/lib/notes"
 
 describe("notePreview", () => {
   it("skips frontmatter and blank lines", () =>
@@ -34,4 +34,12 @@ describe("pickWikilinkMatch", () => {
     expect(pickWikilinkMatch([n(1, "Plan", "A"), n(2, "Plan", "B")], "B/Plan", "A")?.id).toBe(2))
   it("ignores #subpath", () => expect(pickWikilinkMatch([n(1, "Plan")], "Plan#Goals", "")?.id).toBe(1))
   it("is undefined when nothing matches", () => expect(pickWikilinkMatch([n(1, "Plan")], "Nope", "")).toBeUndefined())
+})
+
+describe("nextUntitledTitle", () => {
+  it("is Untitled when nothing is taken", () => expect(nextUntitledTitle([])).toBe("Untitled"))
+  it("compares case-insensitively", () => expect(nextUntitledTitle(["untitled"])).toBe("Untitled 2"))
+  it("counts up", () => expect(nextUntitledTitle(["Untitled", "Untitled 2"])).toBe("Untitled 3"))
+  it("fills a gap", () => expect(nextUntitledTitle(["Untitled", "Untitled 3"])).toBe("Untitled 2"))
+  it("ignores other titles", () => expect(nextUntitledTitle(["Untitled notes", "Plan"])).toBe("Untitled"))
 })

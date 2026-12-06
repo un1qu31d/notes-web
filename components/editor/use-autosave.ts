@@ -52,6 +52,7 @@ export function useAutosave(note: NoteProps) {
   const [store] = useState(createStatusStore)
   const status = useSyncExternalStore(store.subscribe, store.get, () => SAVED)
   const page = useRef<Attached | null>(null)
+  const [generation, setGeneration] = useState(0)
 
   useEffect(() => {
     const attached = sessions.attach(note, (s) => store.set(s))
@@ -65,7 +66,7 @@ export function useAutosave(note: NoteProps) {
     // A session per note. The note's props only seed it: later values come from its own saves, so
     // refreshed props mustn't recreate it mid-edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [note.id, store])
+  }, [note.id, store, generation])
 
   return {
     status,
@@ -76,6 +77,10 @@ export function useAutosave(note: NoteProps) {
     /** Run a rename alone, between content saves; the tab's memory of the note follows its result. */
     runExclusive: (write: (expectedUpdatedAt: string) => Promise<SaveResult>) =>
       page.current?.ctl.runExclusive(write) ?? Promise.resolve<SaveResult>({ ok: false, kind: "unreachable", message: UNREACHABLE }),
+    /** The note is being deleted: nothing may save against it from now on. */
+    stopSaving: () => sessions.stopSaving(note.id),
+    /** The delete failed: save this note again (its unsaved text is still sent). */
+    resumeSaving: () => setGeneration((g) => g + 1),
     /** After "Load latest" (pass the loaded content) or "Keep mine" (don't). */
     resume: (updatedAt: string, content?: string) => page.current?.resume(updatedAt, content),
   }

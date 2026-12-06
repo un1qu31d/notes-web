@@ -1,11 +1,12 @@
 "use server"
 
-import { notesCreate, notesFindOne, notesList, notesUpdate, type Note } from "@un1qu31d/notes-sdk"
+import { notesCreate, notesFindOne, notesList, notesRemove, notesUpdate, type Note } from "@un1qu31d/notes-sdk"
 import "@/lib/notes-client"
 import { refresh } from "next/cache"
+import { redirect } from "next/navigation"
 import { isErrorResponse, messageFor, UNEXPECTED, UNREACHABLE } from "@/lib/api-errors"
 import { getFolders } from "@/lib/folders"
-import { noteHref, pickWikilinkMatch, wikilinkName } from "@/lib/notes"
+import { getFolderNotes, nextUntitledTitle, noteHref, pickWikilinkMatch, wikilinkName } from "@/lib/notes"
 
 /** Where a `[[target]]` clicked in a note in `currentFolder` leads, or why it can't be opened. */
 export async function resolveWikilink(
@@ -166,4 +167,69 @@ export async function restoreNote(
   } catch {
     return { ok: true, href: "/", id, updatedAt } // created, but its folder can't be found to link to
   }
+}
+
+const validId = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n > 0
+
+/** Every note title in a folder (all pages). */
+async function folderTitles(folderId: number): Promise<string[]> {
+  const titles: string[] = []
+  let cursor: number | undefined
+  do {
+    const page = await getFolderNotes(folderId, cursor)
+    for (const note of page.items) titles.push(note.title)
+    cursor = page.nextCursor ?? undefined
+  } while (cursor !== undefined)
+  return titles
+}
+
+/**
+ * Creates an empty "Untitled" note (or "Untitled 2"…) in folder `folderId` and opens it with the
+ * title selected. The folder's path is looked up here, never taken from the client. A 409 (the
+ * title was taken meanwhile) is retried once with the next title. redirect() throws.
+ */
+export async function createNote(folderId: number): Promise<{ error: string }> {
+  if (!validId(folderId)) return { error: "Invalid folder" }
+
+  let created: Note | undefined
+  try {
+    const folder = (await getFolders()).find((f) => f.id === folderId)
+    if (!folder) return { error: "This folder no longer exists. It may have been deleted." }
+    const taken = await folderTitles(folderId)
+    for (let attempt = 0; attempt < 2 && !created; attempt++) {
+      const title = nextUntitledTitle(taken)
+      const { data, error, response } = await notesCreate({ body: { folder: folder.path, title, content: "" } })
+      if (!response) return { error: UNREACHABLE }
+      if (error === undefined && response.ok) {
+        if (typeof data?.id !== "number") return { error: UNEXPECTED }
+        created = data
+      } else if (response.status === 409 && isErrorResponse(error) && error.code === "NOTE_ALREADY_EXISTS") {
+        taken.push(title)
+      } else {
+        return { error: messageFor(error, response) }
+      }
+    }
+  } catch {
+    return { error: UNREACHABLE }
+  }
+  if (!created) return { error: TAKEN }
+
+  refresh()
+  redirect(`/folders/${folderId}/notes/${created.id}?new=1`)
+}
+
+/** Deletes note `id`, then goes to its folder's list. A note already gone counts as deleted. */
+export async function deleteNote(id: number, folderId: number): Promise<{ error: string }> {
+  if (!validId(id) || !validId(folderId)) return { error: "Invalid note" }
+  try {
+    const { error, response } = await notesRemove({ path: { id } })
+    if (!response) return { error: UNREACHABLE }
+    if ((error !== undefined || !response.ok) && response.status !== 404) {
+      return { error: messageFor(error, response) }
+    }
+  } catch {
+    return { error: UNREACHABLE }
+  }
+  refresh()
+  redirect(`/folders/${folderId}`)
 }

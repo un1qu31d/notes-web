@@ -1,6 +1,7 @@
 "use client"
 
-import { useId, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
+import { useSearchParams } from "next/navigation"
 import { saveNote, type SaveResult } from "@/app/notes/actions"
 import { renameNote } from "@/lib/rename"
 
@@ -14,6 +15,14 @@ export function NoteTitle({ id, title, autosave }: { id: number; title: string; 
   const errorId = useId()
   const reverting = useRef(false)
   const saving = useRef(false)
+  const input = useRef<HTMLInputElement>(null)
+  // A note just created (?new=1) starts with its title selected, ready to be typed over.
+  const isNew = useSearchParams().get("new") === "1"
+  useEffect(() => {
+    if (!isNew) return
+    input.current?.focus()
+    input.current?.select()
+  }, [isNew, id])
 
   if (title !== shown) {
     // A refresh brought another title (renamed here or elsewhere).
@@ -55,6 +64,7 @@ export function NoteTitle({ id, title, autosave }: { id: number; title: string; 
   return (
     <div className="flex flex-col gap-1">
       <input
+        ref={input}
         value={value}
         aria-label="Title"
         aria-invalid={error ? true : undefined}

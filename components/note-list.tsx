@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation"
 import { connection } from "next/server"
 import { Skeleton } from "@/components/ui/skeleton"
+import { NewNoteButton } from "@/components/new-note-button"
 import { NoteListItem, NoteListMore } from "@/components/note-list-item"
 import { getFolders } from "@/lib/folders"
 import { getFolderNotes, notePreview } from "@/lib/notes"
@@ -29,9 +30,16 @@ export async function NoteList({ params }: { params: Promise<{ id: string }> }) 
   const renderedAt = renderStamp()
 
   return (
-    <NoteListFrame title={folder.parent === null ? "Vault root" : folder.name} subtitle={folder.path || undefined}>
+    <NoteListFrame
+      title={folder.parent === null ? "Vault root" : folder.name}
+      subtitle={folder.path || undefined}
+      action={<NewNoteButton folderId={folderId} />}
+    >
       {items.length === 0 ? (
-        <p className="px-3 py-2 text-sm text-muted-foreground">No notes yet</p>
+        <div className="flex flex-col items-start gap-2 px-3 py-2">
+          <p className="text-sm text-muted-foreground">No notes yet</p>
+          <NewNoteButton folderId={folderId} label="New note" />
+        </div>
       ) : (
         <ul className="flex flex-col gap-0.5">
           {items.map((note) => (
@@ -56,17 +64,22 @@ function renderStamp() {
 function NoteListFrame({
   title,
   subtitle,
+  action,
   children,
 }: {
   title?: string
   subtitle?: string
+  action?: React.ReactNode
   children: React.ReactNode
 }) {
   return (
     <div className="flex flex-col gap-2 p-2">
-      <header className="flex min-h-9 flex-col justify-center px-3">
-        {title && <h2 className="truncate text-sm font-semibold">{title}</h2>}
-        {subtitle && subtitle !== title && <p className="truncate text-xs text-muted-foreground">{subtitle}</p>}
+      <header className="flex min-h-9 items-center gap-2 pl-3">
+        <div className="flex min-w-0 flex-1 flex-col justify-center">
+          {title && <h2 className="truncate text-sm font-semibold">{title}</h2>}
+          {subtitle && subtitle !== title && <p className="truncate text-xs text-muted-foreground">{subtitle}</p>}
+        </div>
+        {action}
       </header>
       {children}
     </div>

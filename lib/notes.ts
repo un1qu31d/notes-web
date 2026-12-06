@@ -84,3 +84,10 @@ export function wikilinkName(target: string): string {
   const base = target.split("#")[0].trim()
   return base.slice(base.lastIndexOf("/") + 1).trim()
 }
+
+/** "Untitled", else "Untitled 2", "Untitled 3"… the first not in `taken` (compared ignoring case). */
+export function nextUntitledTitle(taken: string[]): string {
+  const used = new Set(taken.map((t) => t.toLowerCase()))
+  if (!used.has("untitled")) return "Untitled"
+  for (let n = 2; ; n++) if (!used.has(`untitled ${n}`)) return `Untitled ${n}`
+}

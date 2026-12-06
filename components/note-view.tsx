@@ -8,6 +8,7 @@ import type { Folder, Note } from "@un1qu31d/notes-sdk"
 import { settleBeforeLeaving } from "@/components/editor/leave-guard"
 import { NoteEditor, type NoteEditorHandle } from "@/components/editor/note-editor"
 import { useAutosave } from "@/components/editor/use-autosave"
+import { NoteActions } from "@/components/note-actions"
 import { NoteConflictBar } from "@/components/note-conflict-bar"
 import { NoteTitle } from "@/components/note-title"
 import { NoteStatus } from "@/components/note-status"
@@ -37,9 +38,12 @@ export function NoteView({ note, folders }: { note: Note; folders: Folder[] }) {
     <article className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-6 py-6">
       <NoteConflictBar status={autosave.status} note={note} editor={editor} autosave={autosave} />
       <header className="flex flex-col gap-2">
-        <h1>
-          <NoteTitle id={note.id} title={note.title} autosave={autosave} />
-        </h1>
+        <div className="flex items-start gap-2">
+          <h1 className="min-w-0 flex-1">
+            <NoteTitle id={note.id} title={note.title} autosave={autosave} />
+          </h1>
+          <NoteActions note={note} folders={folders} autosave={autosave} />
+        </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-muted-foreground">
           <span className="flex items-center gap-1.5">
             <FolderIcon className="size-3.5" />
