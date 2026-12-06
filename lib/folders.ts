@@ -44,3 +44,19 @@ export function buildFolderTree(folders: Folder[]): FolderNode[] {
   sort(roots)
   return roots
 }
+
+/** True when `path` is `folder` itself or inside it. */
+export function isSelfOrInside(path: string, folder: string): boolean {
+  return path === folder || path.startsWith(`${folder}/`)
+}
+
+/**
+ * Folder paths offered as a parent, sorted. With `moving`, leaves out that folder and everything
+ * inside it: the API refuses to move a folder into itself.
+ */
+export function parentOptions(folders: Folder[], moving?: string): string[] {
+  return folders
+    .filter((f) => f.parent !== null && (moving === undefined || !isSelfOrInside(f.path, moving)))
+    .map((f) => f.path)
+    .sort((a, b) => a.localeCompare(b))
+}

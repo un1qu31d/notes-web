@@ -16,22 +16,26 @@ export default function Home({ searchParams }: PageProps<"/">) {
       </div>
       {/* searchParams are request-time data: with cacheComponents they must be read inside Suspense. */}
       <Suspense fallback={null}>
-        <CreatedNotice searchParams={searchParams} />
+        <FolderNotice searchParams={searchParams} />
       </Suspense>
     </div>
   )
 }
 
-async function CreatedNotice({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
-  const { created } = await searchParams
-  if (typeof created !== "string" || !created) return null
+async function FolderNotice({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
+  const params = await searchParams
+  const notice = (["created", "updated", "deleted"] as const).find(
+    (key) => typeof params[key] === "string" && params[key],
+  )
+  if (!notice) return null
+  const folder = params[notice] as string
 
   return (
     <Alert>
       <CircleCheckIcon />
       <AlertDescription>
         <span>
-          Folder <strong className="font-medium text-foreground">{created}</strong> created
+          Folder <strong className="font-medium text-foreground">{folder}</strong> {notice}
         </span>
       </AlertDescription>
     </Alert>

@@ -15,24 +15,37 @@ import {
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
-import { createFolder, type CreateFolderState } from "./actions"
+import type { FolderFormState } from "./actions"
 
 const ROOT = ""
 const labelOf = (path: string) => (path === ROOT ? "Vault root" : path)
 
-/** `parents` are existing folder paths (without the root); `loadFailed` keeps the form usable at the root. */
-export function CreateFolderForm({ parents, loadFailed = false }: { parents: string[]; loadFailed?: boolean }) {
-  const [state, formAction, pending] = useActionState(createFolder, { parent: ROOT, name: "" } satisfies CreateFolderState)
+type FolderFormProps = {
+  action: (prev: FolderFormState, formData: FormData) => Promise<FolderFormState>
+  /** Starting parent and name: empty to add, the folder's own values to edit. */
+  initial: FolderFormState
+  /** Folders it can go into (paths, without the root). */
+  parents: string[]
+  /** Folders couldn't be loaded, so only the vault root is offered. */
+  loadFailed?: boolean
+  title: string
+  description: string
+  submitLabel: string
+}
+
+/** Parent folder + name, shared by Add folder and Edit folder. */
+export function FolderForm({ action, initial, parents, loadFailed = false, title, description, submitLabel }: FolderFormProps) {
+  const [state, formAction, pending] = useActionState(action, initial)
   // Controlled, so React's form reset after an action doesn't clear the choice.
-  const [parent, setParent] = useState(state.parent)
+  const [parent, setParent] = useState(initial.parent)
   const items = [ROOT, ...parents]
 
   return (
     <Card>
       <form action={formAction}>
         <CardHeader>
-          <CardTitle>Add folder</CardTitle>
-          <CardDescription>Pick where it goes, then name it.</CardDescription>
+          <CardTitle>{title}</CardTitle>
+          <CardDescription>{description}</CardDescription>
         </CardHeader>
         <CardContent className="py-4">
           <FieldGroup>
@@ -83,10 +96,25 @@ export function CreateFolderForm({ parents, loadFailed = false }: { parents: str
           </Link>
           <Button type="submit" disabled={pending}>
             {pending && <Spinner />}
-            Create folder
+            {submitLabel}
           </Button>
         </CardFooter>
       </form>
+    </Card>
+  )
+}
+
+export function FolderFormSkeleton() {
+  return (
+    <Card>
+      <CardHeader>
+        <div className="h-5 w-28 animate-pulse rounded-md bg-muted" />
+        <div className="h-4 w-48 animate-pulse rounded-md bg-muted" />
+      </CardHeader>
+      <CardContent className="flex flex-col gap-6 py-4">
+        <div className="h-8 w-full animate-pulse rounded-md bg-muted" />
+        <div className="h-8 w-full animate-pulse rounded-md bg-muted" />
+      </CardContent>
     </Card>
   )
 }

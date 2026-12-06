@@ -31,3 +31,10 @@
 - The Path field is replaced by **Parent folder** (searchable combobox of existing folders, default "Vault root") and **Name**, so parents can't be misspelled.
 - The action joins them into `path` for the existing `CreateFolder` body — no API change needed. Names containing `/` or `\` are rejected so a typed parent can't sneak back in.
 - If folders can't load, the form still works with only the vault root.
+
+## Addendum: edit and delete (2026-12-06)
+
+- Each folder in the side menu has a ⋯ menu (shown on hover/focus, always on phones) with **Edit** and **Delete**. The vault root has neither.
+- **Edit** opens `/folders/[id]/edit`: the same Parent folder + Name form, prefilled; the parent list leaves out the folder and everything inside it. Calls `foldersUpdate({ name, parent })`.
+- **Delete** opens a confirm dialog. Empty folder → plain delete. Folder with contents → names the counts (subfolders, notes incl. nested) and sends `recursive=true`. `recursive` is fixed when the dialog renders, so anything added after the page loaded makes the API refuse (409) rather than deleting unseen contents. 404 counts as already deleted.
+- Every change calls `updateTag("folders")` and returns home with a notice (`?created=` / `?updated=` / `?deleted=`).
