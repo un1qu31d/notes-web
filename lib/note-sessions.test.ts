@@ -1,0 +1,210 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { SaveResult } from "@/app/notes/actions"
+import type { AutosaveStatus } from "@/lib/autosave"
+import { createNoteSessions } from "@/lib/note-sessions"
+
+type Call = { noteId: number; content: string; expected: string; resolve(r: SaveResult): void }
+
+function setup() {
+  const calls: Call[] = []
+  const save = vi.fn(
+    (noteId: number, content: string, expected: string) =>
+      new Promise<SaveResult>((resolve) => calls.push({ noteId, content, expected, resolve })),
+  )
+  const guards = new Set<() => boolean>()
+  const sessions = createNoteSessions({
+    save,
+    guardUnload(dirty) {
+      guards.add(dirty)
+      return () => guards.delete(dirty)
+    },
+    backoffMs: [100],
+  })
+  /** Would closing the tab warn now? */
+  const warns = () => [...guards].some((d) => d())
+  return { sessions, save, calls, guards, warns }
+}
+
+const T0 = "2026-12-06T10:00:00.000Z"
+const T1 = "2026-12-06T10:00:01.000Z"
+const T2 = "2026-12-06T10:00:02.000Z"
+const T5 = "2026-12-06T10:00:05.000Z"
+const note = { id: 7, updatedAt: T0, content: "start" }
+const ok = (updatedAt: string): SaveResult => ({ ok: true, updatedAt, title: "T", folder: "" })
+const settle = () => vi.advanceTimersByTimeAsync(0)
+const statuses = () => {
+  const list: AutosaveStatus[] = []
+  return { list, show: (s: AutosaveStatus) => list.push(s), last: () => list[list.length - 1] }
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe("createNoteSessions", () => {
+  it("keeps saving after cleanup → remount → the cleanup's flush settles (StrictMode)", async () => {
+    const { sessions, save, calls, warns } = setup()
+    const first = sessions.attach(note, statuses().show)
+    first.edit("start a")
+    first.detach() // cleanup: flush sends "start a"
+    const second = sessions.attach(note, statuses().show) // remount before that save returns
+    calls[0].resolve(ok(T1))
+    await settle() // the cleanup's flush settles with nothing unsaved
+    second.edit("start ab")
+    expect(warns()).toBe(true) // the session wasn't disposed under the page
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(calls[1]).toMatchObject({ content: "start ab", expected: T1 })
+  })
+
+  it("keeps saving after a StrictMode remount with nothing pending", async () => {
+    const { sessions, save } = setup()
+    sessions.attach(note, statuses().show).detach()
+    const page = sessions.attach(note, statuses().show)
+    await settle()
+    page.edit("start!")
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(save).toHaveBeenCalledWith(7, "start!", T0)
+  })
+
+  it("stops a session once its page is gone and its last save landed", async () => {
+    const { sessions, calls, guards } = setup()
+    const page = sessions.attach(note, statuses().show)
+    page.edit("x")
+    page.detach()
+    expect(guards.size).toBe(1)
+    calls[0].resolve(ok(T1))
+    await settle()
+    expect(guards.size).toBe(0)
+  })
+
+  it("starts a page shown again with stale props from this tab's last save", async () => {
+    const { sessions, calls } = setup()
+    const page = sessions.attach(note, statuses().show)
+    page.edit("start a")
+    page.detach()
+    calls[0].resolve(ok(T1))
+    await settle()
+    // Back: the router cache still has the note as first loaded.
+    expect(sessions.initial(note)).toEqual(expect.objectContaining({ updatedAt: T1, content: "start a" }))
+    const again = sessions.attach(note, statuses().show)
+    again.edit("start ab")
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(calls[1]).toMatchObject({ content: "start ab", expected: T1 })
+  })
+
+  it("takes back a session still saving when its page returns (Back before the leave-save lands)", async () => {
+    const { sessions, calls } = setup()
+    const page = sessions.attach(note, statuses().show)
+    page.edit("start a")
+    page.detach()
+    const st = statuses()
+    const again = sessions.attach(note, st.show)
+    expect(again.ctl).toBe(page.ctl)
+    expect(sessions.initial(note).content).toBe("start a")
+    calls[0].resolve(ok(T1))
+    await settle()
+    expect(st.last()).toEqual({ state: "saved" })
+    again.edit("start ab")
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(calls[1]).toMatchObject({ content: "start ab", expected: T1 })
+  })
+
+  it("takes back a session retrying in the background, showing its status", async () => {
+    const { sessions, calls } = setup()
+    const page = sessions.attach(note, statuses().show)
+    page.edit("offline")
+    page.detach()
+    calls[0].resolve({ ok: false, kind: "unreachable", message: "down" })
+    await settle()
+    const st = statuses()
+    const again = sessions.attach(note, st.show)
+    expect(again.ctl).toBe(page.ctl)
+    expect(st.last()).toEqual({ state: "retrying", attempt: 1 })
+    expect(sessions.initial(note).content).toBe("offline")
+    await vi.advanceTimersByTimeAsync(100)
+    calls[1].resolve(ok(T1))
+    await settle()
+    expect(st.last()).toEqual({ state: "saved" })
+  })
+
+  it("starts from the page's props when they're newer, dropping the old session", async () => {
+    const { sessions, calls, guards } = setup()
+    const page = sessions.attach(note, statuses().show)
+    page.edit("mine")
+    page.detach()
+    calls[0].resolve({ ok: false, kind: "unreachable", message: "down" })
+    await settle()
+    const fresh = { id: 7, updatedAt: T5, content: "changed elsewhere" }
+    expect(sessions.initial(fresh)).toBe(fresh)
+    const again = sessions.attach(fresh, statuses().show)
+    expect(again.ctl).not.toBe(page.ctl)
+    expect(guards.size).toBe(1)
+    again.edit("changed elsewhere!")
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(calls[calls.length - 1]).toMatchObject({ content: "changed elsewhere!", expected: T5 })
+  })
+
+  it("makes unsaved text from a stopped session pending again when the note returns", async () => {
+    const { sessions, calls } = setup()
+    const page = sessions.attach(note, statuses().show)
+    page.edit("---\na: [\n---\n")
+    page.detach()
+    calls[0].resolve({ ok: false, kind: "invalid", message: "Invalid frontmatter" })
+    await settle() // paused while hidden: the session stops
+    const st = statuses()
+    sessions.attach(note, st.show)
+    expect(sessions.initial(note).content).toBe("---\na: [\n---\n")
+    expect(st.last()).toEqual({ state: "pending" })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(calls[1]).toMatchObject({ content: "---\na: [\n---\n", expected: T0 })
+  })
+
+  it("resume() with content (Load latest) updates what a returning page starts from", async () => {
+    const { sessions, calls, save } = setup()
+    const page = sessions.attach(note, statuses().show)
+    page.edit("mine")
+    await vi.advanceTimersByTimeAsync(1000)
+    calls[0].resolve({ ok: false, kind: "conflict", message: "Changed elsewhere" })
+    await settle()
+    page.resume(T5, "theirs") // the editor now shows "theirs"
+    expect(page.ctl.dirty).toBe(false)
+    page.detach()
+    await settle()
+    expect(sessions.initial(note)).toEqual(expect.objectContaining({ updatedAt: T5, content: "theirs" }))
+    const again = sessions.attach(note, statuses().show)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(save).toHaveBeenCalledTimes(1) // "mine" isn't sent again
+    again.edit("theirs+")
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(calls[1]).toMatchObject({ content: "theirs+", expected: T5 })
+  })
+
+  it("resume() without content (Keep mine) saves against the new updatedAt and remembers it", async () => {
+    const { sessions, calls } = setup()
+    const page = sessions.attach(note, statuses().show)
+    page.edit("mine")
+    await vi.advanceTimersByTimeAsync(1000)
+    calls[0].resolve({ ok: false, kind: "conflict", message: "Changed elsewhere" })
+    await settle()
+    page.resume(T2)
+    expect(calls[1]).toMatchObject({ content: "mine", expected: T2 })
+    expect(sessions.initial(note)).toEqual(expect.objectContaining({ updatedAt: T2, content: "mine" }))
+    calls[1].resolve(ok(T5))
+    await settle()
+    expect(sessions.initial(note)).toEqual(expect.objectContaining({ updatedAt: T5, content: "mine" }))
+  })
+
+  it("ignores edits from a page after it detached", async () => {
+    const { sessions, save } = setup()
+    const page = sessions.attach(note, statuses().show)
+    page.detach()
+    page.edit("late")
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(save).not.toHaveBeenCalled()
+    expect(sessions.initial(note).content).toBe("start")
+  })
+})
