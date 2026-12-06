@@ -12,7 +12,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 import { FolderActions } from "@/components/folder-actions"
-import type { FolderNode } from "@/lib/folders"
+import type { FolderNode } from "@/lib/folder-tree"
 
 // The ⋯ button takes the badge's place on hover/focus; on phones (no hover) both show side by side.
 const BADGE =

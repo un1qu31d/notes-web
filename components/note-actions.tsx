@@ -27,7 +27,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { ParentPicker } from "@/app/folders/parent-picker"
 import { deleteNote, saveNote, type SaveResult } from "@/app/notes/actions"
 import { UNREACHABLE } from "@/lib/api-errors"
-import { parentOptions } from "@/lib/folders"
+import { parentOptions } from "@/lib/folder-tree"
 import { moveNote } from "@/lib/move"
 import { isRedirect } from "@/lib/redirect"
 

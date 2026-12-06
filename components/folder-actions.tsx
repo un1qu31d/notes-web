@@ -22,7 +22,7 @@ import {
 import { SidebarMenuAction, useSidebar } from "@/components/ui/sidebar"
 import { Spinner } from "@/components/ui/spinner"
 import { deleteFolder } from "@/app/folders/actions"
-import type { FolderNode } from "@/lib/folders"
+import type { FolderNode } from "@/lib/folder-tree"
 
 /** The ⋯ menu on a folder in the side menu: Edit, Delete. */
 export function FolderActions({ node }: { node: FolderNode }) {

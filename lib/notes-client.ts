@@ -1,5 +1,6 @@
 // Configures the shared @un1qu31d/notes-sdk client. Import this module from server code
 // before calling any SDK function: notes-api has no CORS, so the browser can't call it.
+import "server-only"
 import { client } from "@un1qu31d/notes-sdk"
 
 const baseUrl = process.env.NEXT_PUBLIC_API_URL

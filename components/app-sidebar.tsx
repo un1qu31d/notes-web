@@ -16,7 +16,8 @@ import {
 } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { FolderTreeItem, VaultRootItem } from "@/components/folder-tree-item"
-import { buildFolderTree, getFolders, rootFolder } from "@/lib/folders"
+import { buildFolderTree, rootFolder } from "@/lib/folder-tree"
+import { getFolders } from "@/lib/folders"
 
 export function AppSidebar() {
   return (

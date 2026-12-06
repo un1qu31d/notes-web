@@ -1,6 +1,6 @@
 import { expect, it } from "vitest"
 import type { Folder } from "@un1qu31d/notes-sdk"
-import { rootFolder } from "@/lib/folders"
+import { rootFolder } from "@/lib/folder-tree"
 
 it("rootFolder finds the folder with parent null", () => {
   const folders = [

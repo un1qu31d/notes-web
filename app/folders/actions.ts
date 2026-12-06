@@ -3,6 +3,7 @@
 import { refresh } from "next/cache"
 import { redirect } from "next/navigation"
 import { foldersCreate, foldersRemove, foldersUpdate } from "@un1qu31d/notes-sdk"
+import "@/lib/notes-client"
 import { UNEXPECTED, UNREACHABLE, messageFor } from "@/lib/api-errors"
 
 /** What the user chose and typed, so the form keeps it after an error. */
