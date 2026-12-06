@@ -3,8 +3,8 @@ import { notFound } from "next/navigation"
 import { connection } from "next/server"
 import { Suspense } from "react"
 import { getFolders, parentOptions } from "@/lib/folders"
-import { updateFolder } from "../../actions"
-import { FolderForm, FolderFormSkeleton } from "../../folder-form"
+import { updateFolder } from "../../../actions"
+import { FolderForm, FolderFormSkeleton } from "../../../folder-form"
 
 export const metadata: Metadata = {
   title: "Edit folder",

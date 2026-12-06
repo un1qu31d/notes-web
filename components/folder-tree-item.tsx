@@ -1,12 +1,15 @@
 "use client"
 
-import { ChevronRightIcon, FolderIcon } from "lucide-react"
+import Link from "next/link"
+import { useParams } from "next/navigation"
+import { ChevronRightIcon, FolderIcon, HomeIcon } from "lucide-react"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
+  useSidebar,
 } from "@/components/ui/sidebar"
 import { FolderActions } from "@/components/folder-actions"
 import type { FolderNode } from "@/lib/folders"
@@ -15,22 +18,54 @@ import type { FolderNode } from "@/lib/folders"
 const BADGE =
   "transition-opacity group-hover/row:opacity-0 group-focus-within/row:opacity-0 group-has-data-popup-open/row:opacity-0 max-md:end-7 max-md:opacity-100"
 
+/** A link to the folder's notes; highlighted while that folder is open. Closes the menu on phones. */
+function FolderLink({ id, title, children }: { id: number; title: string; children: React.ReactNode }) {
+  const params = useParams<{ id?: string }>()
+  const { setOpenMobile } = useSidebar()
+  return (
+    <SidebarMenuButton
+      render={<Link href={`/folders/${id}`} onClick={() => setOpenMobile(false)} />}
+      isActive={params.id === String(id)}
+      title={title}
+      className="ps-8"
+    >
+      {children}
+    </SidebarMenuButton>
+  )
+}
+
+/** The vault root's row above the tree. It has no ⋯ menu: the root can't be edited or deleted. */
+export function VaultRootItem({ id, noteCount }: { id: number; noteCount: number }) {
+  return (
+    <SidebarMenuItem>
+      <FolderLink id={id} title="Vault root">
+        <HomeIcon />
+        <span className="truncate">Vault root</span>
+      </FolderLink>
+      <SidebarMenuBadge>{noteCount}</SidebarMenuBadge>
+    </SidebarMenuItem>
+  )
+}
+
+/** True when the folder with id `id` is somewhere below `node`. */
+function hasDescendant(node: FolderNode, id: string | undefined): boolean {
+  return node.children.some((child) => String(child.id) === id || hasDescendant(child, id))
+}
+
 export function FolderTreeItem({ node }: { node: FolderNode }) {
-  const label = (
-    <>
+  const params = useParams<{ id?: string }>()
+  const link = (
+    <FolderLink id={node.id} title={node.path}>
       <FolderIcon />
       <span className="truncate">{node.name}</span>
-    </>
+    </FolderLink>
   )
 
-  // Folders aren't clickable yet: there is no folder page.
   if (node.children.length === 0) {
     return (
       <SidebarMenuItem>
         <div className="group/row relative">
-          <SidebarMenuButton render={<div />} title={node.path} className="ps-8">
-            {label}
-          </SidebarMenuButton>
+          {link}
           <SidebarMenuBadge className={BADGE}>{node.noteCount}</SidebarMenuBadge>
           <FolderActions node={node} />
         </div>
@@ -39,12 +74,17 @@ export function FolderTreeItem({ node }: { node: FolderNode }) {
   }
 
   return (
-    <Collapsible render={<SidebarMenuItem />} className="group/folder">
+    // Starts open when the current folder is inside it, so the highlighted row is visible.
+    <Collapsible render={<SidebarMenuItem />} className="group/folder" defaultOpen={hasDescendant(node, params.id)}>
       {/* Its own hover group: hovering a subfolder mustn't reveal this row's ⋯ button. */}
       <div className="group/row relative">
-        <CollapsibleTrigger render={<SidebarMenuButton title={node.path} />}>
+        {link}
+        {/* Only the chevron expands/collapses; the name navigates. */}
+        <CollapsibleTrigger
+          aria-label={`Show or hide folders in ${node.name}`}
+          className="absolute start-1 top-1.5 flex size-5 items-center justify-center rounded-md text-sidebar-foreground outline-hidden hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring [&>svg]:size-4"
+        >
           <ChevronRightIcon className="transition-transform group-data-[open]/folder:rotate-90" />
-          {label}
         </CollapsibleTrigger>
         <SidebarMenuBadge className={BADGE}>{node.noteCount}</SidebarMenuBadge>
         <FolderActions node={node} />

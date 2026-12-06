@@ -15,8 +15,8 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
-import { FolderTreeItem } from "@/components/folder-tree-item"
-import { buildFolderTree, getFolders } from "@/lib/folders"
+import { FolderTreeItem, VaultRootItem } from "@/components/folder-tree-item"
+import { buildFolderTree, getFolders, rootFolder } from "@/lib/folders"
 
 export function AppSidebar() {
   return (
@@ -56,15 +56,26 @@ async function FolderTree() {
   // and a failure must not be baked into the static shell. getFolders() itself stays cached.
   await connection()
 
-  let tree
+  let folders
   try {
-    tree = buildFolderTree(await getFolders())
+    folders = await getFolders()
   } catch {
     return <SidebarNote>Couldn&apos;t load folders</SidebarNote>
   }
 
-  if (tree.length === 0) return <SidebarNote>No folders yet</SidebarNote>
-  return tree.map((node) => <FolderTreeItem key={node.id} node={node} />)
+  // buildFolderTree leaves the vault root out, so its notes get their own row above the tree.
+  const root = rootFolder(folders)
+  const tree = buildFolderTree(folders)
+  return (
+    <>
+      {root && <VaultRootItem id={root.id} noteCount={root.noteCount} />}
+      {tree.length === 0 ? (
+        <SidebarNote>No folders yet</SidebarNote>
+      ) : (
+        tree.map((node) => <FolderTreeItem key={node.id} node={node} />)
+      )}
+    </>
+  )
 }
 
 function SidebarNote({ children }: { children: React.ReactNode }) {

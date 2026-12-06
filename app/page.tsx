@@ -18,6 +18,7 @@ export default function Home({ searchParams }: PageProps<"/">) {
       <Suspense fallback={null}>
         <FolderNotice searchParams={searchParams} />
       </Suspense>
+      <p className="text-sm text-muted-foreground">Pick a folder to see its notes</p>
     </div>
   )
 }
