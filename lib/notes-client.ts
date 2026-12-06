@@ -9,6 +9,7 @@ if (!baseUrl) {
 }
 
 // The SDK's paths already start with /api, so the base URL is the bare origin.
-client.setConfig({ baseUrl: baseUrl.replace(/\/+$/, "") })
+// A trailing /api is dropped so a URL copied from the API docs still works.
+client.setConfig({ baseUrl: baseUrl.replace(/\/+$/, "").replace(/\/api$/, "") })
 
 export { client }
