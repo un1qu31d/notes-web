@@ -24,6 +24,9 @@ export async function NoteList({ params }: { params: Promise<{ id: string }> }) 
     )
   }
   const { items, nextCursor } = page.value
+  // Changes with every render of the list (e.g. after a rename refreshes it), so appended "Load more"
+  // rows, which live in client state, start over instead of keeping old titles.
+  const renderedAt = renderStamp()
 
   return (
     <NoteListFrame title={folder.parent === null ? "Vault root" : folder.name} subtitle={folder.path || undefined}>
@@ -38,11 +41,16 @@ export async function NoteList({ params }: { params: Promise<{ id: string }> }) 
               note={{ id: note.id, title: note.title, preview: notePreview(note.content) }}
             />
           ))}
-          {nextCursor !== null && <NoteListMore key={folderId} folderId={folderId} cursor={nextCursor} />}
+          {nextCursor !== null && <NoteListMore key={`${folderId}:${renderedAt}`} folderId={folderId} cursor={nextCursor} />}
         </ul>
       )}
     </NoteListFrame>
   )
+}
+
+/** Distinct for every render of the list (a function of its own, as the lint rule forbids Date.now in components). */
+function renderStamp() {
+  return Date.now()
 }
 
 function NoteListFrame({

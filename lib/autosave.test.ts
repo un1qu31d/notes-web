@@ -413,3 +413,26 @@ describe("newerSnapshot", () => {
     expect(newerSnapshot(prop, { updatedAt: "garbage", content: "x" })).toBe(prop)
   })
 })
+
+describe("createAutosave title saves", () => {
+  it("title saves advance the expectation", async () => {
+    const { autosave, calls } = setup()
+    expect(autosave.getUpdatedAt()).toBe("t0")
+    autosave.setUpdatedAt("t1")
+    expect(autosave.getUpdatedAt()).toBe("t1")
+    autosave.edit("a")
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(calls[0].expected).toBe("t1")
+  })
+
+  it("pause() shows a conflict pause that resume() leaves", async () => {
+    const { autosave, last, calls } = setup()
+    autosave.edit("mine")
+    autosave.pause("conflict", "changed")
+    expect(last()).toEqual({ state: "paused", reason: "conflict", message: "changed" })
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(calls).toHaveLength(0)
+    autosave.resume("t9")
+    expect(calls[0]).toMatchObject({ content: "mine", expected: "t9" })
+  })
+})

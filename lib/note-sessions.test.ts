@@ -235,3 +235,30 @@ describe("createNoteSessions", () => {
     expect(sessions.initial(note).content).toBe("start")
   })
 })
+
+describe("createNoteSessions setUpdatedAt", () => {
+  it("advances the controller and the memory a returning page starts from", async () => {
+    const { sessions, calls } = setup()
+    const page = sessions.attach(note, statuses().show)
+    page.setUpdatedAt(T2) // a rename landed
+    page.edit("start b")
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(calls[0]).toMatchObject({ content: "start b", expected: T2 })
+    calls[0].resolve(ok(T5))
+    await settle()
+    page.detach()
+    await settle()
+    // Back with the page's old props: this tab's newer memory wins.
+    expect(sessions.initial(note)).toMatchObject({ updatedAt: T5, content: "start b" })
+  })
+
+  it("a rename alone is remembered when returning", () => {
+    const { sessions } = setup()
+    const page = sessions.attach(note, statuses().show)
+    page.setUpdatedAt(T2)
+    page.detach()
+    expect(sessions.initial(note).updatedAt).toBe(T2)
+    const again = sessions.attach(note, statuses().show)
+    expect(again.ctl.getUpdatedAt()).toBe(T2)
+  })
+})

@@ -72,6 +72,12 @@ export function useAutosave(note: NoteProps) {
     initialContent: () => sessions.initial(note).content,
     edit: (content: string) => page.current?.edit(content),
     flush: () => page.current?.flush() ?? Promise.resolve(),
+    /** The `updatedAt` the next save expects. */
+    getUpdatedAt: () => page.current?.ctl.getUpdatedAt(),
+    /** A rename succeeded: keep the controller and this tab's memory of the note in step. */
+    setUpdatedAt: (updatedAt: string) => page.current?.setUpdatedAt(updatedAt),
+    /** A rename hit a conflict or a deleted note: show the conflict bar. */
+    pause: (reason: "conflict" | "gone", message: string) => page.current?.ctl.pause(reason, message),
     /** After "Load latest" (pass the loaded content) or "Keep mine" (don't). */
     resume: (updatedAt: string, content?: string) => page.current?.resume(updatedAt, content),
   }

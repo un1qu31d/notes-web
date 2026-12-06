@@ -36,6 +36,8 @@ export type Attached = {
   flush(): Promise<void>
   /** After "Load latest" (with the loaded `content`) or "Keep mine" (without). */
   resume(updatedAt: string, content?: string): void
+  /** A write other than autosave (a rename) succeeded: the note's `updatedAt` is now this. */
+  setUpdatedAt(updatedAt: string): void
   /** The page is hidden or unmounted: save what's pending, then let the session go. */
   detach(): void
 }
@@ -136,6 +138,10 @@ export function createNoteSessions(deps: {
           if (content !== undefined) mem.saved = mem.content = content
           else mem.saved = undefined
           s.ctl.resume(updatedAt, content)
+        },
+        setUpdatedAt(updatedAt) {
+          mem.updatedAt = updatedAt
+          s.ctl.setUpdatedAt(updatedAt)
         },
         detach() {
           if (!attached) return

@@ -18,6 +18,12 @@ export type Autosave = {
    * ("Load latest").
    */
   resume(updatedAt: string, content?: string): void
+  /** What the next save will expect the note's `updatedAt` to be. */
+  getUpdatedAt(): string
+  /** Another write (a rename) changed the note: expect `updatedAt` from now on. */
+  setUpdatedAt(updatedAt: string): void
+  /** Stop saving and show a pause (a write made outside this controller hit a conflict or a deleted note). */
+  pause(reason: "conflict" | "gone", message: string): void
   /** Some edit hasn't been saved yet (true from `edit` until a save of that exact text succeeds). */
   readonly dirty: boolean
   /** Stop all timers; an in-flight save finishes but nothing further is sent. */
@@ -218,6 +224,18 @@ export function createAutosave(opts: {
         clearTimers()
         setStatus({ state: "saved" })
       }
+    },
+
+    getUpdatedAt: () => expected,
+
+    setUpdatedAt(updatedAt) {
+      if (!disposed) expected = updatedAt
+    },
+
+    pause(reason, message) {
+      if (disposed) return
+      clearTimers()
+      setStatus({ state: "paused", reason, message })
     },
 
     get dirty() {
