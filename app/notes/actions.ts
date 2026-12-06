@@ -11,6 +11,10 @@ export async function resolveWikilink(
   target: string,
   currentFolder: string,
 ): Promise<{ href: string } | { error: string }> {
+  const MAX = 1024
+  if (typeof target !== "string" || typeof currentFolder !== "string" || target.length > MAX || currentFolder.length > MAX) {
+    return { error: "Invalid link" }
+  }
   const name = wikilinkName(target)
   const missing = { error: `No note named “${target}”` }
   if (!name) return missing
