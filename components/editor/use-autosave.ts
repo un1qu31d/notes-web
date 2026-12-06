@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
-import { saveNote } from "@/app/notes/actions"
+import { saveNote, type SaveResult } from "@/app/notes/actions"
+import { UNREACHABLE } from "@/lib/api-errors"
 import type { AutosaveStatus } from "@/lib/autosave"
 import { createNoteSessions, type Attached, type NoteProps } from "@/lib/note-sessions"
 import { registerPendingSave } from "@/components/editor/leave-guard"
@@ -72,12 +73,9 @@ export function useAutosave(note: NoteProps) {
     initialContent: () => sessions.initial(note).content,
     edit: (content: string) => page.current?.edit(content),
     flush: () => page.current?.flush() ?? Promise.resolve(),
-    /** The `updatedAt` the next save expects. */
-    getUpdatedAt: () => page.current?.ctl.getUpdatedAt(),
-    /** A rename succeeded: keep the controller and this tab's memory of the note in step. */
-    setUpdatedAt: (updatedAt: string) => page.current?.setUpdatedAt(updatedAt),
-    /** A rename hit a conflict or a deleted note: show the conflict bar. */
-    pause: (reason: "conflict" | "gone", message: string) => page.current?.ctl.pause(reason, message),
+    /** Run a rename alone, between content saves; the tab's memory of the note follows its result. */
+    runExclusive: (write: (expectedUpdatedAt: string) => Promise<SaveResult>) =>
+      page.current?.ctl.runExclusive(write) ?? Promise.resolve<SaveResult>({ ok: false, kind: "unreachable", message: UNREACHABLE }),
     /** After "Load latest" (pass the loaded content) or "Keep mine" (don't). */
     resume: (updatedAt: string, content?: string) => page.current?.resume(updatedAt, content),
   }

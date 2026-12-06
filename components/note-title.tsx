@@ -1,15 +1,10 @@
 "use client"
 
 import { useId, useRef, useState } from "react"
-import { saveNote } from "@/app/notes/actions"
+import { saveNote, type SaveResult } from "@/app/notes/actions"
 import { renameNote } from "@/lib/rename"
 
-type Autosave = {
-  flush(): Promise<void>
-  getUpdatedAt(): string | undefined
-  setUpdatedAt(updatedAt: string): void
-  pause(reason: "conflict" | "gone", message: string): void
-}
+type Autosave = { runExclusive(write: (expectedUpdatedAt: string) => Promise<SaveResult>): Promise<SaveResult> }
 
 /** The note's title, edited in place: Enter or blur renames, Esc puts the old title back. */
 export function NoteTitle({ id, title, autosave }: { id: number; title: string; autosave: Autosave }) {
@@ -43,13 +38,7 @@ export function NoteTitle({ id, title, autosave }: { id: number; title: string; 
     setError(undefined)
     try {
       const r = await renameNote(
-        {
-          flush: autosave.flush,
-          getUpdatedAt: autosave.getUpdatedAt,
-          save: (t, expected) => saveNote(id, { title: t }, expected),
-          setUpdatedAt: autosave.setUpdatedAt,
-          pause: autosave.pause,
-        },
+        { runExclusive: autosave.runExclusive, save: (t, expected) => saveNote(id, { title: t }, expected) },
         next,
       )
       if (r.ok) {

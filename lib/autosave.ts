@@ -20,10 +20,12 @@ export type Autosave = {
   resume(updatedAt: string, content?: string): void
   /** What the next save will expect the note's `updatedAt` to be. */
   getUpdatedAt(): string
-  /** Another write (a rename) changed the note: expect `updatedAt` from now on. */
-  setUpdatedAt(updatedAt: string): void
-  /** Stop saving and show a pause (a write made outside this controller hit a conflict or a deleted note). */
-  pause(reason: "conflict" | "gone", message: string): void
+  /**
+   * Run another write to the note (a rename) alone: waits for any content save in flight, holds back
+   * content saves while `write` runs (edits stay dirty), then on success expects the returned
+   * `updatedAt` and lets pending content go out against it. A conflict or deleted note pauses.
+   */
+  runExclusive(write: (expectedUpdatedAt: string) => Promise<SaveResult>): Promise<SaveResult>
   /** Some edit hasn't been saved yet (true from `edit` until a save of that exact text succeeds). */
   readonly dirty: boolean
   /** Stop all timers; an in-flight save finishes but nothing further is sent. */
@@ -58,6 +60,8 @@ export function createAutosave(opts: {
   onStatus(s: AutosaveStatus): void
   /** A save of `content` succeeded; the note's `updatedAt` is now `updatedAt`. */
   onSaved?(content: string, updatedAt: string): void
+  /** An exclusive write succeeded; the note's `updatedAt` is now `updatedAt`. */
+  onUpdatedAt?(updatedAt: string): void
   delayMs?: number
   backoffMs?: number[]
 }): Autosave {
@@ -73,6 +77,8 @@ export function createAutosave(opts: {
   let inFlight: Promise<boolean> | null = null
   /** A save was asked for while one was in flight: send it as soon as that one ends. */
   let again = false
+  /** An exclusive write (`runExclusive`) is running: no content save may start. */
+  let exclusive: Promise<unknown> | null = null
   let debounce: ReturnType<typeof setTimeout> | undefined
   let retry: ReturnType<typeof setTimeout> | undefined
   /** Failed attempts in a row (network/server errors). */
@@ -104,7 +110,7 @@ export function createAutosave(opts: {
       if (!inFlight) setStatus({ state: "saved" })
       return
     }
-    if (inFlight) {
+    if (inFlight || exclusive) {
       again = true
       return
     }
@@ -199,6 +205,10 @@ export function createAutosave(opts: {
       clearTimeout(debounce)
       debounce = undefined
       for (;;) {
+        if (exclusive) {
+          await exclusive
+          continue
+        }
         if (inFlight) {
           if (!(await inFlight)) return
           continue
@@ -226,17 +236,32 @@ export function createAutosave(opts: {
       }
     },
 
+    async runExclusive(write) {
+      while (inFlight || exclusive) await (inFlight ?? exclusive)
+      let r: SaveResult
+      const run = (async () => {
+        try {
+          r = await write(expected)
+        } catch {
+          r = { ok: false, kind: "unreachable", message: UNREACHABLE }
+        }
+      })()
+      exclusive = run
+      await run
+      exclusive = null
+      if (r!.ok) {
+        expected = r!.updatedAt
+        if (!disposed) opts.onUpdatedAt?.(r!.updatedAt)
+      } else if (r!.kind === "conflict" || r!.kind === "gone") {
+        clearTimers()
+        setStatus({ state: "paused", reason: r!.kind, message: r!.message })
+      }
+      // Content typed meanwhile (or a retry that came due) goes out now.
+      if (debounce === undefined) request()
+      return r!
+    },
+
     getUpdatedAt: () => expected,
-
-    setUpdatedAt(updatedAt) {
-      if (!disposed) expected = updatedAt
-    },
-
-    pause(reason, message) {
-      if (disposed) return
-      clearTimers()
-      setStatus({ state: "paused", reason, message })
-    },
 
     get dirty() {
       return isDirty()

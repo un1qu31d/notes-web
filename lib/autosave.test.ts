@@ -414,25 +414,97 @@ describe("newerSnapshot", () => {
   })
 })
 
-describe("createAutosave title saves", () => {
+describe("createAutosave runExclusive", () => {
+  const title = () => {
+    let resolve!: (r: SaveResult) => void
+    const write = vi.fn((...a: [string]) => (void a, new Promise<SaveResult>((r) => (resolve = r))))
+    return { write, resolve: (r: SaveResult) => resolve(r) }
+  }
+
   it("title saves advance the expectation", async () => {
     const { autosave, calls } = setup()
-    expect(autosave.getUpdatedAt()).toBe("t0")
-    autosave.setUpdatedAt("t1")
+    const t = title()
+    const done = autosave.runExclusive(t.write)
+    await settle()
+    expect(t.write).toHaveBeenCalledWith("t0")
+    t.resolve(ok("t1"))
+    await done
     expect(autosave.getUpdatedAt()).toBe("t1")
     autosave.edit("a")
     await vi.advanceTimersByTimeAsync(1000)
     expect(calls[0].expected).toBe("t1")
   })
 
-  it("pause() shows a conflict pause that resume() leaves", async () => {
+  it("an edit made during the title save waits, then goes out with the title save's updatedAt", async () => {
+    const { autosave, calls } = setup()
+    const t = title()
+    const done = autosave.runExclusive(t.write)
+    await settle()
+    autosave.edit("typed")
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(calls).toHaveLength(0)
+    expect(autosave.dirty).toBe(true)
+    t.resolve(ok("t1"))
+    await done
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatchObject({ content: "typed", expected: "t1" })
+  })
+
+  it("a failed title save releases; the pending edit goes out with the old expectation", async () => {
+    const { autosave, calls } = setup()
+    const t = title()
+    const done = autosave.runExclusive(t.write)
+    await settle()
+    autosave.edit("typed")
+    await vi.advanceTimersByTimeAsync(2000)
+    t.resolve(fail("exists"))
+    expect(await done).toMatchObject({ ok: false, kind: "exists" })
+    expect(calls[0]).toMatchObject({ content: "typed", expected: "t0" })
+  })
+
+  it("waits for a content save in flight before starting", async () => {
+    const { autosave, calls } = setup()
+    autosave.edit("a")
+    await vi.advanceTimersByTimeAsync(1000)
+    const t = title()
+    const done = autosave.runExclusive(t.write)
+    await settle()
+    expect(t.write).not.toHaveBeenCalled()
+    calls[0].resolve(ok("t1"))
+    await settle()
+    expect(t.write).toHaveBeenCalledWith("t1")
+    t.resolve(ok("t2"))
+    await done
+  })
+
+  it("a conflict pauses with the conflict reason", async () => {
     const { autosave, last, calls } = setup()
+    const t = title()
+    const done = autosave.runExclusive(t.write)
+    await settle()
     autosave.edit("mine")
-    autosave.pause("conflict", "changed")
+    t.resolve(fail("conflict", "changed"))
+    await done
     expect(last()).toEqual({ state: "paused", reason: "conflict", message: "changed" })
     await vi.advanceTimersByTimeAsync(2000)
     expect(calls).toHaveLength(0)
-    autosave.resume("t9")
-    expect(calls[0]).toMatchObject({ content: "mine", expected: "t9" })
+  })
+
+  it("flush() during an exclusive run waits for both", async () => {
+    const { autosave, calls } = setup()
+    const t = title()
+    const done = autosave.runExclusive(t.write)
+    await settle()
+    autosave.edit("typed")
+    let flushed = false
+    void autosave.flush().then(() => (flushed = true))
+    t.resolve(ok("t1"))
+    await done
+    await settle()
+    expect(calls[0]).toMatchObject({ content: "typed", expected: "t1" })
+    expect(flushed).toBe(false)
+    calls[0].resolve(ok("t2"))
+    await settle()
+    expect(flushed).toBe(true)
   })
 })
