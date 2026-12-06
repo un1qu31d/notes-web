@@ -3,9 +3,10 @@
 import { formatDistanceToNow } from "date-fns"
 import { FolderIcon } from "lucide-react"
 import type { Folder, Note } from "@un1qu31d/notes-sdk"
+import { NoteEditor } from "@/components/editor/note-editor"
 import { Badge } from "@/components/ui/badge"
 
-/** The open note: its header, then the body. The body becomes the editor in a later step. */
+/** The open note: its header, then the editor. */
 export function NoteView({ note, folders }: { note: Note; folders: Folder[] }) {
   const folder = folders.find((f) => f.path === note.folder)
   const folderLabel = folder?.parent === null || note.folder === "" ? "Vault root" : note.folder
@@ -32,7 +33,10 @@ export function NoteView({ note, folders }: { note: Note; folders: Folder[] }) {
           <span suppressHydrationWarning>edited {formatDistanceToNow(new Date(note.updatedAt), { addSuffix: true })}</span>
         </div>
       </header>
-      <pre className="whitespace-pre-wrap">{note.content}</pre>
+      {/* Saving (onChange/onBlur) and wikilink navigation come in later steps. */}
+      <NoteEditor key={note.id} initialContent={note.content} onChange={noop} onBlur={noop} onWikilink={noop} />
     </article>
   )
 }
+
+function noop() {}
