@@ -25,6 +25,7 @@ function loadLatestDeps(over: Partial<Parameters<typeof loadLatest>[0]> = {}) {
     load: vi.fn(async () => (log.push("load"), { ok: true as const, note: theirs })),
     replace: vi.fn((c: string) => void log.push(`replace:${c}`)),
     resume: vi.fn((u: string, c?: string) => void log.push(`resume:${u}:${c}`)),
+    refresh: vi.fn(() => void log.push("refresh")),
     ...over,
   }
   return { deps, log, type: (t: string) => (text = t) }
@@ -34,7 +35,7 @@ describe("loadLatest", () => {
   it("copies the user's text, then loads, replaces and resumes with the loaded text", async () => {
     const { deps, log } = loadLatestDeps()
     expect(await loadLatest(deps)).toEqual({ ok: true, copied: true })
-    expect(log).toEqual(["copy:mine", "load", "replace:theirs", "resume:T5:theirs"])
+    expect(log).toEqual(["copy:mine", "load", "replace:theirs", "resume:T5:theirs", "refresh"])
     expect(deps.showText).not.toHaveBeenCalled()
   })
 
@@ -45,7 +46,7 @@ describe("loadLatest", () => {
       }),
     })
     expect(await loadLatest(deps)).toEqual({ ok: true, copied: false })
-    expect(log).toEqual(["dialog:mine", "load", "replace:theirs", "resume:T5:theirs"])
+    expect(log).toEqual(["dialog:mine", "load", "replace:theirs", "resume:T5:theirs", "refresh"])
   })
 
   it("changes nothing if loading fails", async () => {
@@ -54,6 +55,7 @@ describe("loadLatest", () => {
     expect(log).toEqual(["copy:mine"])
     expect(deps.replace).not.toHaveBeenCalled()
     expect(deps.resume).not.toHaveBeenCalled()
+    expect(deps.refresh).not.toHaveBeenCalled()
   })
 
   it("passes on that the note is gone", async () => {
@@ -69,7 +71,7 @@ describe("loadLatest", () => {
       return { ok: true as const, note: theirs }
     })
     await loadLatest(h.deps)
-    expect(h.log).toEqual(["copy:mine", "load", "copy:mine, more", "replace:theirs", "resume:T5:theirs"])
+    expect(h.log).toEqual(["copy:mine", "load", "copy:mine, more", "replace:theirs", "resume:T5:theirs", "refresh"])
   })
 
   it("reports a later copy that only made it to the dialog as not copied", async () => {

@@ -72,6 +72,7 @@ export function NoteConflictBar({ status, note, editor, autosave }: Props) {
         load: () => loadNote(note.id),
         replace: (content) => editor.current?.replaceContent(content),
         resume: (updatedAt, content) => autosave.resume(updatedAt, content),
+        refresh: () => router.refresh(),
       })
       if (r.ok && r.copied) toast.add({ title: "Your version was copied to the clipboard", type: "success" })
       return r

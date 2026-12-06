@@ -19,8 +19,8 @@ export function conflictKind(status: AutosaveStatus): ConflictKind | null {
 }
 
 /**
- * "Load latest": copy the user's text, load the server's, show it in the editor and resume saving
- * from it. `copied` is false if any copy of the text was only shown in the dialog.
+ * "Load latest": copy the user's text, load the server's, show it in the editor, resume saving
+ * from it and refresh the page around it. `copied` is false if any copy of the text was only shown in the dialog.
  */
 export async function loadLatest(deps: {
   /** The editor's text now. */
@@ -32,6 +32,8 @@ export async function loadLatest(deps: {
   load(): Promise<LoadResult>
   replace(content: string): void
   resume(updatedAt: string, content: string): void
+  /** Re-render the page so its header (title, tags, "edited") shows the loaded note. */
+  refresh(): void
 }): Promise<{ ok: true; copied: boolean } | Failure> {
   let copied = true
   const keep = async (text: string) => {
@@ -54,6 +56,7 @@ export async function loadLatest(deps: {
   }
   deps.replace(r.note.content)
   deps.resume(r.note.updatedAt, r.note.content)
+  deps.refresh()
   return { ok: true, copied }
 }
 
