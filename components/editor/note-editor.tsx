@@ -1,10 +1,10 @@
 "use client"
 
 import { useEffect, useEffectEvent, useImperativeHandle, useRef, type Ref } from "react"
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands"
+import { defaultKeymap, history, historyKeymap, indentWithTab, insertNewline } from "@codemirror/commands"
 import { markdown } from "@codemirror/lang-markdown"
 import { syntaxTree } from "@codemirror/language"
-import { Annotation, EditorSelection, EditorState, StateField, type Range } from "@codemirror/state"
+import { Annotation, EditorState, StateField, type Range } from "@codemirror/state"
 import {
   Decoration,
   EditorView,
@@ -16,6 +16,8 @@ import {
 } from "@codemirror/view"
 import { GFM } from "@lezer/markdown"
 import { focusState, frontmatterRange, previewRanges, setFocused, type PreviewRange } from "@/components/editor/live-preview"
+import { continueMarkup } from "@/components/editor/continue-markup"
+import { replaceContentSpec } from "@/components/editor/replace-content"
 import { editorTheme } from "@/components/editor/theme"
 import { wikilinks } from "@/components/editor/wikilink"
 
@@ -34,6 +36,12 @@ export type NoteEditorProps = {
   /** A task checkbox was toggled (the text has already changed and `onChange` has been called). */
   onToggleTask?(): void
   ref?: Ref<NoteEditorHandle>
+}
+
+/** Enter: continue or leave a list on the cursor's line only (see `continueMarkup`). */
+function enter(view: EditorView) {
+  view.dispatch(view.state.update(continueMarkup(view.state)))
+  return true
 }
 
 /** Marks the transaction made by `replaceContent`. */
@@ -56,12 +64,7 @@ export function NoteEditor({ initialContent, onChange, onBlur, onWikilink, onTog
     replaceContent(content) {
       const v = view.current
       if (!v) return
-      const head = Math.min(v.state.selection.main.head, content.length)
-      v.dispatch({
-        changes: { from: 0, to: v.state.doc.length, insert: content },
-        selection: EditorSelection.cursor(head),
-        annotations: replaced.of(true),
-      })
+      v.dispatch({ ...replaceContentSpec(v.state, content), annotations: replaced.of(true) })
     },
   }))
 
@@ -74,8 +77,13 @@ export function NoteEditor({ initialContent, onChange, onBlur, onWikilink, onTog
           // Keep the note's own line breaks: by default CodeMirror would save "\r\n" back as "\n".
           EditorState.lineSeparator.of(/\r\n/.test(initialContent) ? "\r\n" : "\n"),
           history(),
+          // Our Enter first: the Markdown/default ones renumber lists, trim spaces and edit other lines.
+          keymap.of([
+            { key: "Enter", run: enter, shift: insertNewline },
+            { key: "Mod-Enter", run: enter },
+          ]),
           keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
-          markdown({ extensions: [GFM, wikilinks], completeHTMLTags: false, pasteURLAsLink: false }),
+          markdown({ extensions: [GFM, wikilinks], addKeymap: false, completeHTMLTags: false, pasteURLAsLink: false }),
           EditorView.lineWrapping,
           EditorView.contentAttributes.of({ "aria-label": "Note text", spellcheck: "true" }),
           focusState,
