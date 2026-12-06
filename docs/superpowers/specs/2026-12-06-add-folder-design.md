@@ -19,3 +19,9 @@
 - `app/folders/new/actions.ts`: calls `foldersCreate`; 409 → "A folder already exists at that path"; 400 → API issues; success → redirect `/?created=<path>`.
 
 **Left to the builder:** exact markup and shadcn components used.
+
+## Addendum: folder side menu (approved 2026-12-06)
+
+- shadcn `Sidebar` in the root layout; collapses behind a trigger on mobile.
+- Folders nested by `parent` (root hidden), collapsible, note count badge; "No folders yet" / "Couldn't load folders"; + links to `/folders/new`. Folders aren't clickable yet.
+- `getFolders()` is `'use cache'` with `cacheTag("folders")`; the create action calls `updateTag("folders")`. The tree renders at request time (`connection()` inside Suspense) so the build never calls the API and a failure isn't baked into the static shell.

@@ -1,8 +1,9 @@
 "use server"
 
+import { updateTag } from "next/cache"
 import { redirect } from "next/navigation"
 import { foldersCreate, type ErrorResponse } from "@un1qu31d/notes-sdk"
-import "@/lib/notes-client"
+import { FOLDERS_TAG } from "@/lib/folders"
 
 export type CreateFolderState = {
   /** What the user typed, so the form keeps it after an error. */
@@ -48,6 +49,8 @@ export async function createFolder(
     return { path, error: UNREACHABLE }
   }
 
+  // Show the new folder in the side menu right away.
+  updateTag(FOLDERS_TAG)
   // redirect() throws to navigate, so it stays outside the try/catch.
   redirect(`/?created=${encodeURIComponent(created)}`)
 }

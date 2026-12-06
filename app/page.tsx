@@ -6,7 +6,7 @@ import { buttonVariants } from "@/components/ui/button"
 
 export default function Home({ searchParams }: PageProps<"/">) {
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-16">
+    <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-16">
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold tracking-tight">Notes</h1>
         <Link href="/folders/new" className={buttonVariants()}>
@@ -18,7 +18,7 @@ export default function Home({ searchParams }: PageProps<"/">) {
       <Suspense fallback={null}>
         <CreatedNotice searchParams={searchParams} />
       </Suspense>
-    </main>
+    </div>
   )
 }
 
