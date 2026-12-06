@@ -153,12 +153,12 @@ describe("createNoteSessions", () => {
     expect(st.last()).toEqual({ state: "saved" })
   })
 
-  it("starts from the page's props when they're newer, dropping the old session", async () => {
+  it("starts from the page's props when they're newer and nothing is unsaved", async () => {
     const { sessions, calls, guards } = setup()
     const page = sessions.attach(note, statuses().show)
     page.edit("mine")
     page.detach()
-    calls[0].resolve({ ok: false, kind: "unreachable", message: "down" })
+    calls[0].resolve(ok(T1))
     await settle()
     const fresh = { id: 7, updatedAt: T5, content: "changed elsewhere" }
     expect(sessions.initial(fresh)).toBe(fresh)
@@ -168,6 +168,80 @@ describe("createNoteSessions", () => {
     again.edit("changed elsewhere!")
     await vi.advanceTimersByTimeAsync(1000)
     expect(calls[calls.length - 1]).toMatchObject({ content: "changed elsewhere!", expected: T5 })
+  })
+
+  it("keeps a session retrying unsaved text when the page returns with newer props", async () => {
+    const { sessions, calls } = setup()
+    const page = sessions.attach(note, statuses().show)
+    page.edit("mine")
+    page.detach()
+    calls[0].resolve({ ok: false, kind: "unreachable", message: "down" })
+    await settle()
+    const fresh = { id: 7, updatedAt: T5, content: "changed elsewhere" }
+    expect(sessions.initial(fresh)).toEqual(expect.objectContaining({ updatedAt: T0, content: "mine" }))
+    const st = statuses()
+    const again = sessions.attach(fresh, st.show)
+    expect(again.ctl).toBe(page.ctl)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(calls[1]).toMatchObject({ content: "mine", expected: T0 })
+    calls[1].resolve({ ok: false, kind: "conflict", message: "Changed elsewhere" })
+    await settle()
+    expect(st.last()).toMatchObject({ state: "paused", reason: "conflict" })
+  })
+
+  it("keeps unsaved text after a conflict when the note returns with newer props, still in conflict", async () => {
+    const { sessions, calls } = setup()
+    const page = sessions.attach(note, statuses().show)
+    page.edit("MY TEXT")
+    await vi.advanceTimersByTimeAsync(1000)
+    calls[0].resolve({ ok: false, kind: "conflict", message: "Changed elsewhere" })
+    await settle() // the conflict bar shows
+    page.detach() // leave the note without choosing
+    await settle()
+    const fresh = { id: 7, updatedAt: T5, content: "changed elsewhere" }
+    expect(sessions.initial(fresh)).toEqual(expect.objectContaining({ updatedAt: T0, content: "MY TEXT" }))
+    const st = statuses()
+    const again = sessions.attach(fresh, st.show)
+    expect(st.last()).toMatchObject({ state: "paused", reason: "conflict" }) // the bar is back
+    expect(again.ctl.dirty).toBe(true)
+    again.resume(T5) // Keep mine
+    expect(calls[1]).toMatchObject({ content: "MY TEXT", expected: T5 })
+  })
+
+  it("keeps unsaved text from a stopped session when the note returns with newer props; its save conflicts", async () => {
+    const { sessions, calls } = setup()
+    const page = sessions.attach(note, statuses().show)
+    page.edit("---\na: [\n---\nMY TEXT")
+    page.detach()
+    calls[0].resolve({ ok: false, kind: "invalid", message: "Invalid frontmatter" })
+    await settle() // paused while hidden: the session stops
+    const fresh = { id: 7, updatedAt: T5, content: "changed elsewhere" }
+    expect(sessions.initial(fresh)).toEqual(expect.objectContaining({ updatedAt: T0, content: "---\na: [\n---\nMY TEXT" }))
+    const st = statuses()
+    sessions.attach(fresh, st.show)
+    expect(st.last()).toEqual({ state: "pending" })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(calls[1]).toMatchObject({ content: "---\na: [\n---\nMY TEXT", expected: T0 })
+    calls[1].resolve({ ok: false, kind: "conflict", message: "Changed elsewhere" })
+    await settle()
+    expect(st.last()).toMatchObject({ state: "paused", reason: "conflict" })
+    expect(sessions.initial(fresh).content).toBe("---\na: [\n---\nMY TEXT")
+  })
+
+  it("adopts newer props without a conflict when they already hold the unsaved text", async () => {
+    const { sessions, calls, save } = setup()
+    const page = sessions.attach(note, statuses().show)
+    page.edit("same")
+    page.detach()
+    calls[0].resolve({ ok: false, kind: "invalid", message: "Rejected" })
+    await settle()
+    const fresh = { id: 7, updatedAt: T5, content: "same" }
+    expect(sessions.initial(fresh)).toBe(fresh)
+    const st = statuses()
+    sessions.attach(fresh, st.show)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(st.last()).toEqual({ state: "saved" })
   })
 
   it("makes unsaved text from a stopped session pending again when the note returns", async () => {

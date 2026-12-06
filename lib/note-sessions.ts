@@ -93,10 +93,23 @@ export function createNoteSessions(deps: {
     return session
   }
 
+  /**
+   * Whether a page showing `note` starts from this tab's memory: when it is at least as new, or when
+   * it holds unsaved text (the user's writing is never dropped for a newer server copy: it stays
+   * pending against the old `updatedAt`, so its save conflicts and the user chooses) unless the newer
+   * copy already holds exactly that text.
+   */
+  function startsFromMemory(note: NoteProps, m: Memory | undefined): boolean {
+    if (!m) return false
+    if (newerSnapshot(note, m) === m) return true
+    return m.content !== m.saved && m.content !== note.content
+  }
+
   return {
     /** The note a page should start its editor from. */
     initial(note: NoteProps): { updatedAt: string; content: string } {
-      return newerSnapshot(note, memory.get(note.id))
+      const m = memory.get(note.id)
+      return m && startsFromMemory(note, m) ? m : note
     },
 
     /**
@@ -111,19 +124,19 @@ export function createNoteSessions(deps: {
     attach(note: NoteProps, show: (s: AutosaveStatus) => void): Attached {
       const noteId = note.id
       const prev = memory.get(noteId)
-      const fromMemory = prev !== undefined && newerSnapshot(note, prev) === prev
+      const fromMemory = startsFromMemory(note, prev)
       let mem: Memory
       let s: Session
-      if (fromMemory && prev.session && !prev.session.stopped) {
+      if (fromMemory && prev?.session && !prev.session.stopped) {
         mem = prev
         s = prev.session // still saving from before: its text is what the editor shows
-      } else if (fromMemory) {
+      } else if (fromMemory && prev) {
         mem = prev
         s = startSession(noteId, mem.updatedAt)
         // Unsaved text left by a controller that stopped (e.g. paused on invalid YAML): pending again.
         if (mem.content !== mem.saved) s.ctl.edit(mem.content)
       } else {
-        prev?.session?.stop() // the page's note is newer: that old save would only conflict
+        prev?.session?.stop() // the page's note is newer and holds all this tab's text
         mem = { updatedAt: note.updatedAt, saved: note.content, content: note.content }
         memory.set(noteId, mem)
         s = startSession(noteId, mem.updatedAt)
