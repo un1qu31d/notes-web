@@ -48,3 +48,39 @@ export function noteHref(folders: Folder[], note: Pick<Note, "id" | "folder">): 
   const folder = folders.find((f) => f.path === note.folder)
   return folder ? `/folders/${folder.id}/notes/${note.id}` : "/"
 }
+
+/** `Folder/Note#Heading` → `{ full: "folder/note", name: "note" }`, lowercased; null if empty. */
+function wikilinkParts(target: string): { full: string; name: string } | null {
+  const full = target.split("#")[0].trim().toLowerCase()
+  if (!full) return null
+  return { full, name: full.slice(full.lastIndexOf("/") + 1) }
+}
+
+/**
+ * The note a `[[target]]` points to. `#subpath` is ignored; `folder/title` matches the note's path.
+ * Exact title beats alias, then the current folder, then the lowest id.
+ */
+export function pickWikilinkMatch(candidates: Note[], target: string, currentFolder: string): Note | undefined {
+  const parts = wikilinkParts(target)
+  if (!parts) return undefined
+  const isPath = parts.full.includes("/")
+  const ranked: { note: Note; score: number }[] = []
+  for (const note of candidates) {
+    let tier: number
+    if (isPath) {
+      if (note.path.replace(/\.md$/i, "").toLowerCase() !== parts.full) continue
+      tier = 0
+    } else if (note.title.toLowerCase() === parts.full) tier = 0
+    else if (note.aliases.some((a) => a.toLowerCase() === parts.full)) tier = 1
+    else continue
+    ranked.push({ note, score: tier * 2 + (note.folder === currentFolder ? 0 : 1) })
+  }
+  ranked.sort((a, b) => a.score - b.score || a.note.id - b.note.id)
+  return ranked[0]?.note
+}
+
+/** The title part of a wikilink target, for the API's `name` filter. */
+export function wikilinkName(target: string): string {
+  const base = target.split("#")[0].trim()
+  return base.slice(base.lastIndexOf("/") + 1).trim()
+}
