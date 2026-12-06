@@ -4,7 +4,10 @@ import { useRouter } from "next/navigation"
 import { formatDistanceToNow } from "date-fns"
 import { FolderIcon } from "lucide-react"
 import type { Folder, Note } from "@un1qu31d/notes-sdk"
+import { settleBeforeLeaving } from "@/components/editor/leave-guard"
 import { NoteEditor } from "@/components/editor/note-editor"
+import { useAutosave } from "@/components/editor/use-autosave"
+import { NoteStatus } from "@/components/note-status"
 import { Badge } from "@/components/ui/badge"
 import { toast } from "@/components/ui/toast"
 import { resolveWikilink } from "@/app/notes/actions"
@@ -14,13 +17,13 @@ export function NoteView({ note, folders }: { note: Note; folders: Folder[] }) {
   const router = useRouter()
   const folder = folders.find((f) => f.path === note.folder)
   const folderLabel = folder?.parent === null || note.folder === "" ? "Vault root" : note.folder
+  const autosave = useAutosave(note.id, note.updatedAt)
 
-  // Unsaved edits aren't flushed first: autosave arrives later and will flush here.
   async function openWikilink(target: string) {
     try {
       const result = await resolveWikilink(target, note.folder)
       if ("error" in result) toast.add({ title: result.error, type: "error" })
-      else router.push(result.href)
+      else if (await settleBeforeLeaving()) router.push(result.href)
     } catch {
       toast.add({ title: "Couldn't open that link. Try again.", type: "error" })
     }
@@ -46,12 +49,16 @@ export function NoteView({ note, folders }: { note: Note; folders: Folder[] }) {
           )}
           {/* Relative to "now", which differs a little between the server and the browser. */}
           <span suppressHydrationWarning>edited {formatDistanceToNow(new Date(note.updatedAt), { addSuffix: true })}</span>
+          <NoteStatus status={autosave.status} />
         </div>
       </header>
-      {/* Saving (onChange/onBlur) comes in a later step. */}
-      <NoteEditor key={note.id} initialContent={note.content} onChange={noop} onBlur={noop} onWikilink={openWikilink} />
+      <NoteEditor
+        key={note.id}
+        initialContent={note.content}
+        onChange={autosave.edit}
+        onBlur={() => void autosave.flush()}
+        onWikilink={openWikilink}
+      />
     </article>
   )
 }
-
-function noop() {}

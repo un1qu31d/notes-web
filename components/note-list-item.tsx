@@ -6,6 +6,7 @@ import { useState, useTransition } from "react"
 import { cn } from "cn"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import { useSaveBeforeNavigate } from "@/components/editor/leave-guard"
 import { loadMoreNotes, type NoteListEntry } from "@/app/folders/[id]/(browse)/actions"
 
 /** A row in the note list; highlighted while its note is open in the right column. */
@@ -13,11 +14,14 @@ export function NoteListItem({ folderId, note }: { folderId: number; note: NoteL
   // Segments below the (browse) layout: ["notes", "<noteId>"] while a note is open.
   const segments = useSelectedLayoutSegments()
   const active = segments[0] === "notes" && segments[1] === String(note.id)
+  const saveFirst = useSaveBeforeNavigate()
+  const href = `/folders/${folderId}/notes/${note.id}`
 
   return (
     <li>
       <Link
-        href={`/folders/${folderId}/notes/${note.id}`}
+        href={href}
+        onNavigate={saveFirst(href)}
         aria-current={active ? "page" : undefined}
         className={cn(
           "flex flex-col gap-0.5 rounded-md px-3 py-2 text-sm outline-hidden hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",

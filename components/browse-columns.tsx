@@ -5,6 +5,7 @@ import { useParams, useSelectedLayoutSegments } from "next/navigation"
 import { ArrowLeftIcon } from "lucide-react"
 import { useMemo, useSyncExternalStore } from "react"
 import type { Layout } from "react-resizable-panels"
+import { useSaveBeforeNavigate } from "@/components/editor/leave-guard"
 import { buttonVariants } from "@/components/ui/button"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
 
@@ -40,6 +41,7 @@ function saveLayout(layout: Layout) {
 export function BrowseColumns({ list, children }: { list: React.ReactNode; children: React.ReactNode }) {
   const { id } = useParams<{ id: string }>()
   const noteOpen = useSelectedLayoutSegments()[0] === "notes"
+  const saveFirst = useSaveBeforeNavigate()
   // The saved widths only after hydration: the server can't read localStorage, and rendering other
   // widths while hydrating would be a mismatch (which is what useDefaultLayout does).
   const hydrated = useSyncExternalStore(subscribeNever, () => true, () => false)
@@ -65,6 +67,7 @@ export function BrowseColumns({ list, children }: { list: React.ReactNode; child
           {noteOpen && (
             <Link
               href={`/folders/${id}`}
+              onNavigate={saveFirst(`/folders/${id}`)}
               className={buttonVariants({ variant: "ghost", size: "sm", className: "m-2 md:hidden" })}
             >
               <ArrowLeftIcon data-icon="inline-start" />
