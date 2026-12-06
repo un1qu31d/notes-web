@@ -128,6 +128,13 @@ describe("previewRanges", () => {
     expect(ofKind(ranges, "heading1").map((r) => text(state, r))).toEqual(["Body"])
   })
 
+  it("skips frontmatter instead of throwing if the parser's undocumented input is missing", () => {
+    const frontmatter = wikilinks.parseBlock!.find((p) => typeof p !== "string" && p.name === "Frontmatter")!
+    const parse = (frontmatter as { parse(cx: unknown, line: unknown): boolean }).parse
+    expect(parse({ lineStart: 0 }, {})).toBe(false)
+    expect(parse({ lineStart: 0, input: {} }, {})).toBe(false)
+  })
+
   it("only treats a closed leading --- block as frontmatter", () => {
     expect(frontmatterRange("---\na: 1\n")).toBeNull()
     expect(frontmatterRange("text\n---\na: 1\n---\n")).toBeNull()

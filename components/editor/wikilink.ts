@@ -65,7 +65,10 @@ export const wikilinks: MarkdownConfig = {
       parse(cx: BlockContext) {
         if (cx.lineStart !== 0) return false
         // The parser hands out lines one at a time; read ahead to see whether the block is closed.
-        const input = (cx as unknown as { input: { length: number; read(from: number, to: number): string } }).input
+        // `input` isn't in @lezer/markdown's public types: if a release drops or renames it, skip
+        // frontmatter (it shows as plain text) rather than throw and break every note's parse.
+        const input = (cx as unknown as { input?: { length: number; read?(from: number, to: number): string } }).input
+        if (typeof input?.read !== "function" || typeof input.length !== "number") return false
         const range = frontmatterRange(input.read(0, Math.min(input.length, 64 * 1024)))
         if (!range) return false
         while (cx.lineStart < range.to && cx.nextLine()) {}
